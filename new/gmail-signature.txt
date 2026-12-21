@@ -1,0 +1,6 @@
+Como usar no Gmail:
+
+1. Abra o arquivo gmail-signature.html no navegador.
+2. Se quiser, ajuste os links de LinkedIn e GitHub no HTML.
+3. Selecione a assinatura renderizada, copie e cole em:
+   Gmail > Configuracoes > Ver todas as configuracoes > Assinatura.

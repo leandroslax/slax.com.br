@@ -1,0 +1,6 @@
+# Bloqueia execução de PHP dentro de uploads
+<FilesMatch "\.php$">
+    Order deny,allow
+    Deny from all
+</FilesMatch>
+Options -Indexes

@@ -1,0 +1,63 @@
+<svg width="220" height="220" viewBox="0 0 220 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="blueGradient" x1="32" y1="26" x2="186" y2="190" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#18BFE5"/>
+      <stop offset="0.52" stop-color="#1A7FE6"/>
+      <stop offset="1" stop-color="#1B46B9"/>
+    </linearGradient>
+    <linearGradient id="gearGradient" x1="69" y1="63" x2="95" y2="89" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1A7FE6"/>
+      <stop offset="1" stop-color="#1B46B9"/>
+    </linearGradient>
+  </defs>
+
+  <path
+    d="M47 148C38 132 30 119 30 92C30 51 62 22 108 22C153 22 187 49 187 91C187 103 184 115 179 126C176 132 175 139 181 146C188 154 194 161 195 168C196 174 191 179 180 179H145C137 179 131 185 131 193V197"
+    stroke="url(#blueGradient)"
+    stroke-width="7"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <path
+    d="M130 197C130 202 126 206 121 206H93C88 206 84 202 84 197"
+    fill="url(#blueGradient)"
+  />
+  <rect x="72" y="172" width="65" height="10" rx="5" fill="#18BFE5"/>
+  <rect x="74" y="188" width="61" height="10" rx="5" fill="#18BFE5"/>
+
+  <ellipse cx="106" cy="116" rx="30" ry="10" fill="#18BFE5"/>
+  <path d="M76 116V152C76 158 89 163 106 163C123 163 136 158 136 152V116" fill="url(#blueGradient)"/>
+  <path d="M76 128C76 134 89 139 106 139C123 139 136 134 136 128" stroke="white" stroke-width="5"/>
+  <path d="M76 140C76 146 89 151 106 151C123 151 136 146 136 140" stroke="white" stroke-width="5"/>
+  <circle cx="127" cy="128" r="3.4" fill="white"/>
+  <circle cx="127" cy="140" r="3.4" fill="white"/>
+  <circle cx="127" cy="152" r="3.4" fill="white"/>
+
+  <path d="M106 106V64" stroke="#18BFE5" stroke-width="6" stroke-linecap="round"/>
+  <path d="M106 78H142" stroke="#18BFE5" stroke-width="6" stroke-linecap="round"/>
+  <path d="M106 99H139" stroke="#1B46B9" stroke-width="6" stroke-linecap="round"/>
+  <path d="M76 94V84C76 78 71 73 65 73H49" stroke="#18BFE5" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M89 106V94C89 89 85 85 80 85H61" stroke="#1B46B9" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <circle cx="106" cy="58" r="7" fill="#18BFE5"/>
+  <circle cx="145" cy="78" r="7" fill="#1B46B9"/>
+  <circle cx="139" cy="99" r="6" fill="#1B46B9"/>
+  <circle cx="49" cy="73" r="7" fill="#18BFE5"/>
+  <circle cx="61" cy="85" r="6" fill="#1A7FE6"/>
+
+  <path
+    d="M70 51L74 47H80L84 51V57L88 61V67L84 71V77L80 81H74L70 77V71L66 67V61L70 57V51Z"
+    fill="url(#gearGradient)"
+  />
+  <circle cx="77" cy="64" r="9" fill="white"/>
+  <circle cx="77" cy="64" r="5" fill="url(#gearGradient)"/>
+
+  <path d="M54 95H58" stroke="#18BFE5" stroke-width="5" stroke-linecap="round"/>
+  <path d="M45 105H49" stroke="#1A7FE6" stroke-width="5" stroke-linecap="round"/>
+  <path d="M54 105H58" stroke="#1A7FE6" stroke-width="5" stroke-linecap="round"/>
+  <path d="M63 105H67" stroke="#1A7FE6" stroke-width="5" stroke-linecap="round"/>
+  <path d="M45 115H49" stroke="#1B46B9" stroke-width="5" stroke-linecap="round"/>
+  <path d="M54 115H58" stroke="#1B46B9" stroke-width="5" stroke-linecap="round"/>
+  <path d="M63 115H67" stroke="#1B46B9" stroke-width="5" stroke-linecap="round"/>
+</svg>

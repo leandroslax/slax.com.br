@@ -1,0 +1,11 @@
+# Segredos e configuração real
+portal/inc/config.php
+
+# Dados de runtime do portal
+portal/uploads/*
+!portal/uploads/.htaccess
+
+# Logs e arquivos de sistema
+*.log
+.DS_Store
+Thumbs.db
