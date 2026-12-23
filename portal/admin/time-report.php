@@ -4,6 +4,7 @@ declare(strict_types=1);
 require __DIR__ . '/../inc/bootstrap.php';
 
 $user = portal_require_admin();
+portal_authorize(portal_admin_route_allowed(basename(__FILE__), $_SERVER['REQUEST_METHOD'] ?? 'GET'));
 
 $from = trim((string) ($_GET['from'] ?? ''));
 $to   = trim((string) ($_GET['to'] ?? ''));

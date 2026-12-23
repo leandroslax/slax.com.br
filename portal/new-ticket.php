@@ -25,6 +25,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $form['priority'] = (string) ($_POST['priority'] ?? 'normal');
     $form['environment'] = trim((string) ($_POST['environment'] ?? ''));
     $form['description'] = trim((string) ($_POST['description'] ?? ''));
+    portal_authorize(isset(portal_categories()[$form['category']], portal_priorities()[$form['priority']]));
+
     $attachments = [];
     $createdTicketId = null;
     $createdDueAt = null;

@@ -4,6 +4,7 @@ declare(strict_types=1);
 require __DIR__ . '/../inc/bootstrap.php';
 
 $user = portal_require_admin();
+portal_authorize(portal_admin_route_allowed(basename(__FILE__), $_SERVER['REQUEST_METHOD'] ?? 'GET'));
 
 // Ações que exigem perfil CEO ou Comercial
 const CONHECIMENTO_RESTRICTED_ACTIONS = ['save_client', 'delete_client', 'save_access', 'delete_access'];
@@ -12,6 +13,7 @@ const CONHECIMENTO_RESTRICTED_ACTIONS = ['save_client', 'delete_client', 'save_a
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     portal_verify_csrf();
     $action = (string) ($_POST['action'] ?? '');
+    portal_authorize(in_array($action,['save_client','delete_client','save_access','delete_access','save_note','delete_note'],true));
 
     // Verificação de permissão para ações sensíveis
     if (in_array($action, CONHECIMENTO_RESTRICTED_ACTIONS, true) && !portal_can_register_clients()) {

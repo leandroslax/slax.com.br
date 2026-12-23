@@ -4,6 +4,7 @@ declare(strict_types=1);
 require __DIR__ . '/../inc/bootstrap.php';
 
 $user = portal_require_admin();
+portal_authorize(portal_admin_route_allowed(basename(__FILE__), $_SERVER['REQUEST_METHOD'] ?? 'GET'));
 portal_authorize(portal_can_register_clients());
 $accountScope = portal_is_ceo() ? '' : " AND account_type = 'client'";
 $editId = (int) ($_GET['edit'] ?? 0);

@@ -2,7 +2,7 @@
 declare(strict_types=1);
 if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 require __DIR__.'/../inc/bootstrap.php';
-$source=realpath(__DIR__.'/../uploads/tickets');$target=portal_upload_directory();
+$source=realpath($argv[1] ?? __DIR__.'/../uploads/tickets');$target=portal_upload_directory();
 if(!is_dir($target) && !mkdir($target,0700,true)){throw new RuntimeException('Cannot create private storage');}
 $count=0;$names=$pdo->query('SELECT file_name FROM ticket_attachments UNION SELECT file_name FROM chat_message_attachments')->fetchAll(PDO::FETCH_COLUMN);
 foreach($names as $name){if(!preg_match('/^[A-Za-z0-9_.-]+$/D',$name)){throw new RuntimeException('Invalid registered filename');}$to=$target.'/'.$name;$from=$source===false?null:$source.'/'.$name;

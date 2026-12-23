@@ -9,6 +9,7 @@ date_default_timezone_set($config['app']['timezone'] ?? 'America/Sao_Paulo');
 if (session_status() !== PHP_SESSION_ACTIVE) {
     session_start([
         'cookie_httponly' => true,
+        'cookie_secure' => (bool) ($config['app']['secure_cookies'] ?? false),
         'cookie_samesite' => 'Lax',
         'use_strict_mode' => true,
     ]);

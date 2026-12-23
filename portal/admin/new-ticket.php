@@ -4,6 +4,7 @@ declare(strict_types=1);
 require __DIR__ . '/../inc/bootstrap.php';
 
 $user = portal_require_admin();
+portal_authorize(portal_admin_route_allowed(basename(__FILE__), $_SERVER['REQUEST_METHOD'] ?? 'GET'));
 
 $clients = portal_fetch_all(
     $pdo,
@@ -43,6 +44,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $form['priority'] = trim((string) ($_POST['priority'] ?? 'normal'));
     $form['environment'] = trim((string) ($_POST['environment'] ?? ''));
     $form['description'] = trim((string) ($_POST['description'] ?? ''));
+    portal_authorize(isset(portal_categories()[$form['category']], portal_priorities()[$form['priority']]));
+
     $form['assigned_to'] = trim((string) ($_POST['assigned_to'] ?? ''));
     $form['sla_policy_id'] = trim((string) ($_POST['sla_policy_id'] ?? ''));
 

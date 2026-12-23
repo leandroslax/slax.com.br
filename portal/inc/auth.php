@@ -341,3 +341,21 @@ function portal_ticket_can_act(array $user, array $ticket, string $action): bool
         default => false,
     };
 }
+
+
+/** Explicit server-side permissions for non-ticket administration. */
+function portal_admin_route_allowed(string $route, string $method): bool
+{
+    $user=portal_current_user()??[];
+    if(!portal_known_identity($user)||($user['account_type']??'')!=='admin'){return false;}
+    if(!in_array($method,['GET','POST'],true)){return false;}
+    return match($route){
+        'clients.php'=>portal_can_register_clients(),
+        'conhecimento.php'=>portal_global_ticket_role($user),
+        'reveal-secret.php'=>portal_is_ceo()&&$method==='POST',
+        'slas.php'=>$method==='GET'||portal_is_ceo(),
+        'index.php','agenda.php','projects.php','project.php','reports.php','time-report.php','chat.php'=>$method==='GET',
+        'ticket.php','tickets.php','new-ticket.php'=>true,
+        default=>false,
+    };
+}

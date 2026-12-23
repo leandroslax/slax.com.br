@@ -4,6 +4,7 @@ declare(strict_types=1);
 require __DIR__ . '/../inc/bootstrap.php';
 
 $user = portal_require_admin();
+portal_authorize(portal_admin_route_allowed(basename(__FILE__), $_SERVER['REQUEST_METHOD'] ?? 'GET'));
 $editId = (int) ($_GET['edit'] ?? 0);
 $editing = $editId > 0
     ? portal_fetch_one($pdo, 'SELECT * FROM sla_policies WHERE id = :id LIMIT 1', ['id' => $editId])
@@ -17,6 +18,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $priority = (string) ($_POST['priority'] ?? 'normal');
     $responseHours = (int) ($_POST['response_hours'] ?? 0);
     $resolutionHours = (int) ($_POST['resolution_hours'] ?? 0);
+    portal_authorize(isset(portal_priorities()[$priority]) && $resolutionHours >= $responseHours);
     $isDefault = isset($_POST['is_default']) ? 1 : 0;
     $isActive = isset($_POST['is_active']) ? 1 : 0;
 
