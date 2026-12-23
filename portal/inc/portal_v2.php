@@ -421,8 +421,11 @@ function portal_notifications(PDO $pdo, bool $isAdmin, int $userId): array
 
 /* ── Busca global ──────────────────────────────────────────────────────── */
 
-function portal_global_search(PDO $pdo, string $term, bool $isAdmin, int $userId): array
+function portal_global_search(PDO $pdo, string $term): array
 {
+    portal_require_login();
+    $isAdmin = portal_is_admin();
+    [$scopeSql, $scopeParams] = portal_ticket_scope_sql();
     $term = trim($term);
     if (mb_strlen($term) < 2) {
         return ['term' => $term, 'total' => 0, 'groups' => []];
@@ -438,12 +441,12 @@ function portal_global_search(PDO $pdo, string $term, bool $isAdmin, int $userId
                 "SELECT t.public_id, t.subject, t.status, t.priority, t.updated_at, u.company_name
                  FROM tickets t
                  INNER JOIN users u ON u.id = t.user_id
-                 WHERE (t.public_id LIKE :q1 OR t.subject LIKE :q2 OR t.description LIKE :q3 OR u.company_name LIKE :q4)
+                 WHERE (t.public_id LIKE :q1 OR t.subject LIKE :q2 OR t.description LIKE :q3 OR u.company_name LIKE :q4){$scopeSql}
                  ORDER BY t.updated_at DESC LIMIT 10",
-                ['q1' => $like, 'q2' => $like, 'q3' => $like, 'q4' => $like]
+                $scopeParams + ['q1' => $like, 'q2' => $like, 'q3' => $like, 'q4' => $like]
             );
 
-            $clients = portal_fetch_all(
+            $clients = portal_can_register_clients() ? portal_fetch_all(
                 $pdo,
                 "SELECT id, full_name, company_name, email
                  FROM users
@@ -451,7 +454,7 @@ function portal_global_search(PDO $pdo, string $term, bool $isAdmin, int $userId
                    AND (full_name LIKE :q1 OR company_name LIKE :q2 OR email LIKE :q3)
                  ORDER BY company_name LIMIT 8",
                 ['q1' => $like, 'q2' => $like, 'q3' => $like]
-            );
+            ) : [];
 
             $notes = [];
             try {
@@ -479,10 +482,10 @@ function portal_global_search(PDO $pdo, string $term, bool $isAdmin, int $userId
                 'SELECT t.public_id, t.subject, t.status, t.priority, t.updated_at, u.company_name
                  FROM tickets t
                  INNER JOIN users u ON u.id = t.user_id
-                 WHERE t.user_id = :uid
+                 WHERE 1 = 1' . $scopeSql . '
                    AND (t.public_id LIKE :q1 OR t.subject LIKE :q2 OR t.description LIKE :q3)
                  ORDER BY t.updated_at DESC LIMIT 12',
-                ['uid' => $userId, 'q1' => $like, 'q2' => $like, 'q3' => $like]
+                $scopeParams + ['q1' => $like, 'q2' => $like, 'q3' => $like]
             );
 
             if ($tickets !== []) {

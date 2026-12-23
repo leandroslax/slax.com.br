@@ -679,9 +679,9 @@ portal_render_start('Gestão do Conhecimento', [
 
     <?php foreach ($accesses as $acc): ?>
       <?php
-        $decUser   = portal_decrypt_secret($acc['username']  ?? '');
-        $decSecret = portal_decrypt_secret($acc['secret']    ?? '');
-        $decMfa    = portal_decrypt_secret($acc['mfa_info']  ?? '');
+        $decUser = !empty($acc['username']);
+        $decSecret = !empty($acc['secret']);
+        $decMfa = !empty($acc['mfa_info']);
         $userUnreadable   = portal_secret_unreadable($acc['username'] ?? '');
         $secretUnreadable = portal_secret_unreadable($acc['secret'] ?? '');
         $mfaUnreadable    = portal_secret_unreadable($acc['mfa_info'] ?? '');
@@ -722,55 +722,11 @@ portal_render_start('Gestão do Conhecimento', [
           </div>
         <?php endif; ?>
 
-        <?php if ($decUser !== ''): ?>
-          <div class="portal-access-row">
-            <span>Usuário</span>
-            <div class="portal-secret-field">
-              <span class="portal-secret-mask">••••••••</span>
-              <code class="portal-secret-value" hidden><?= portal_e($decUser) ?></code>
-              <button class="portal-secret-toggle button tertiary" type="button" data-reveal-label="Revelar" data-hide-label="Ocultar">Revelar</button>
-              <button class="portal-copy-btn button tertiary" type="button" data-copy="<?= portal_e($decUser) ?>" title="Copiar">Copiar</button>
-            </div>
-          </div>
-        <?php elseif ($userUnreadable): ?>
-          <div class="portal-access-row">
-            <span>Usuário</span>
-            <span class="portal-muted">Indisponível com a chave atual</span>
-          </div>
-        <?php endif; ?>
+        <?php if ($decUser): ?><div class="portal-access-row"><span>Usuário</span><span>••••••••</span><?php if (portal_is_ceo()): ?><form method="post" action="./reveal-secret.php" target="_blank" rel="noopener"><?= portal_csrf_input() ?><input type="hidden" name="access_id" value="<?= (int) $acc['id'] ?>"><input type="hidden" name="field" value="username"><button type="submit" class="button tertiary">Revelar credencial</button></form><?php endif; ?></div><?php endif; ?>
 
-        <?php if ($decSecret !== ''): ?>
-          <div class="portal-access-row">
-            <span>Senha / Token</span>
-            <div class="portal-secret-field">
-              <span class="portal-secret-mask">••••••••</span>
-              <code class="portal-secret-value" hidden><?= portal_e($decSecret) ?></code>
-              <button class="portal-secret-toggle button tertiary" type="button" data-reveal-label="Revelar" data-hide-label="Ocultar">Revelar</button>
-              <button class="portal-copy-btn button tertiary" type="button" data-copy="<?= portal_e($decSecret) ?>" title="Copiar">Copiar</button>
-            </div>
-          </div>
-        <?php elseif ($secretUnreadable): ?>
-          <div class="portal-access-row">
-            <span>Senha / Token</span>
-            <span class="portal-muted">Indisponível com a chave atual</span>
-          </div>
-        <?php endif; ?>
+        <?php if ($decSecret): ?><div class="portal-access-row"><span>Senha / Token</span><span>••••••••</span><?php if (portal_is_ceo()): ?><form method="post" action="./reveal-secret.php" target="_blank" rel="noopener"><?= portal_csrf_input() ?><input type="hidden" name="access_id" value="<?= (int) $acc['id'] ?>"><input type="hidden" name="field" value="secret"><button type="submit" class="button tertiary">Revelar credencial</button></form><?php endif; ?></div><?php endif; ?>
 
-        <?php if ($decMfa !== ''): ?>
-          <div class="portal-access-row">
-            <span>MFA / TOTP</span>
-            <div class="portal-secret-field">
-              <span class="portal-secret-mask">••••••••</span>
-              <code class="portal-secret-value" hidden><?= portal_e($decMfa) ?></code>
-              <button class="portal-secret-toggle button tertiary" type="button" data-reveal-label="Revelar" data-hide-label="Ocultar">Revelar</button>
-            </div>
-          </div>
-        <?php elseif ($mfaUnreadable): ?>
-          <div class="portal-access-row">
-            <span>MFA / TOTP</span>
-            <span class="portal-muted">Indisponível com a chave atual</span>
-          </div>
-        <?php endif; ?>
+        <?php if ($decMfa): ?><div class="portal-access-row"><span>MFA / TOTP</span><span>••••••••</span><?php if (portal_is_ceo()): ?><form method="post" action="./reveal-secret.php" target="_blank" rel="noopener"><?= portal_csrf_input() ?><input type="hidden" name="access_id" value="<?= (int) $acc['id'] ?>"><input type="hidden" name="field" value="mfa_info"><button type="submit" class="button tertiary">Revelar credencial</button></form><?php endif; ?></div><?php endif; ?>
 
         <?php if ($acc['extra_info']): ?>
           <div class="portal-access-row"><span>Extras</span><span><?= portal_e($acc['extra_info']) ?></span></div>

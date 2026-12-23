@@ -24,7 +24,7 @@ $ticket = portal_fetch_one(
     ]
 );
 
-if ($ticket === null) {
+if ($ticket === null || !portal_ticket_can_access($user, $ticket)) {
     http_response_code(404);
     exit('Chamado não encontrado.');
 }
@@ -33,6 +33,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     portal_verify_csrf();
 
     $action = (string) ($_POST['action'] ?? '');
+    portal_authorize(portal_ticket_can_act($user, $ticket, $action));
 
     if ($action === 'approve_closure' && portal_ticket_is_pending_closure($ticket)) {
         portal_approve_ticket_closure($pdo, $ticket, $user);
@@ -482,6 +483,7 @@ portal_render_start('Detalhe do chamado', [
 
               <form class="p-composer" method="post" action="./ticket.php?id=<?= portal_e($ticket['public_id']) ?>" enctype="multipart/form-data">
                 <?= portal_csrf_input() ?>
+                <input type="hidden" name="action" value="reply">
                 <div class="p-composer-head">
                   <div class="p-composer-modes">
                     <span class="p-composer-mode is-active">Atualizar chamado</span>

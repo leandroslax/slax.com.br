@@ -4,24 +4,33 @@ declare(strict_types=1);
 require __DIR__ . '/../inc/bootstrap.php';
 
 $user = portal_require_admin();
+portal_authorize(portal_can_register_clients());
+$accountScope = portal_is_ceo() ? '' : " AND account_type = 'client'";
 $editId = (int) ($_GET['edit'] ?? 0);
 $search = trim((string) ($_GET['q'] ?? ''));
 
 $editing = $editId > 0
-    ? portal_fetch_one($pdo, 'SELECT * FROM users WHERE id = :id LIMIT 1', ['id' => $editId])
+    ? portal_fetch_one($pdo, "SELECT id, account_type, role, team_categories, company_name, full_name, email, is_active FROM users WHERE id = :id{$accountScope} LIMIT 1", ['id' => $editId])
     : null;
+portal_authorize($editId === 0 || $editing !== null);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     portal_verify_csrf();
 
-    $accountType = (string) ($_POST['account_type'] ?? 'client');
-    $role        = (string) ($_POST['role'] ?? 'analyst');
+    $accountType = (string) ($_POST['account_type'] ?? '');
+    $role        = (string) ($_POST['role'] ?? '');
     $companyName = trim((string) ($_POST['company_name'] ?? ''));
     $fullName    = trim((string) ($_POST['full_name'] ?? ''));
     $email       = mb_strtolower(trim((string) ($_POST['email'] ?? '')));
     $password    = (string) ($_POST['password'] ?? '');
     $isActive    = isset($_POST['is_active']) ? 1 : 0;
     $userId      = (int) ($_POST['user_id'] ?? 0);
+
+    portal_authorize(portal_can_manage_account($accountType) && $userId >= 0);
+    if ($userId > 0) {
+        $target = portal_fetch_one($pdo, "SELECT id FROM users WHERE id = :id{$accountScope}", ['id' => $userId]);
+        portal_authorize($target !== null);
+    }
 
     // team_categories: checkboxes de categorias → JSON
     $teamCatRaw  = (array) ($_POST['team_categories'] ?? []);
@@ -35,9 +44,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $teamCatJson = null;
     }
     $allowedRoles = array_keys(portal_roles());
-    if (!in_array($role, $allowedRoles, true)) {
-        $role = 'analyst';
-    }
+    portal_authorize(in_array($role, $allowedRoles, true));
 
     if ($companyName === '' || $fullName === '' || $email === '') {
         portal_flash('error', 'Preencha empresa, nome e email para salvar o usuário.');
@@ -76,7 +83,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $params['password_hash'] = password_hash($password, PASSWORD_DEFAULT);
         }
 
-        $sql .= ' WHERE id = :id';
+        $sql .= ' WHERE id = :id' . $accountScope;
 
         portal_execute($pdo, $sql, $params);
         portal_flash('success', 'Usuário atualizado com sucesso.');
@@ -111,7 +118,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $usersSql = 'SELECT id, account_type, role, team_categories, company_name, full_name, email, is_active, created_at, last_login_at
              FROM users
-             WHERE 1 = 1';
+             WHERE 1 = 1' . $accountScope;
 $usersParams = [];
 
 if ($search !== '') {
@@ -222,7 +229,9 @@ portal_render_start('Clientes e acessos', [
                   <span>Tipo de conta</span>
                   <select name="account_type" id="cli-account-type" onchange="toggleRoleFields(this.value)">
                     <option value="client" <?= $editAccType === 'client' ? 'selected' : '' ?>>Cliente</option>
+                    <?php if (portal_is_ceo()): ?>
                     <option value="admin"  <?= $editAccType === 'admin'  ? 'selected' : '' ?>>Administrador interno</option>
+                    <?php endif; ?>
                   </select>
                 </label>
 

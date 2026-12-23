@@ -32,11 +32,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     portal_verify_csrf();
 
     $action = (string) ($_POST['action'] ?? '');
+    portal_authorize(portal_ticket_can_act($user, $ticket, $action));
 
     if ($action === 'update_meta') {
         $status = (string) ($_POST['status'] ?? $ticket['status']);
         $priority = (string) ($_POST['priority'] ?? $ticket['priority']);
         $category = (string) ($_POST['category'] ?? $ticket['category']);
+        portal_authorize(isset(portal_statuses()[$status], portal_priorities()[$priority], portal_categories()[$category]));
         $slaId = (int) ($_POST['sla_policy_id'] ?? 0);
         $closureNote = trim((string) ($_POST['closure_note'] ?? ''));
         $resolvedClosureNote = $closureNote !== '' ? $closureNote : portal_default_closure_note($ticket);
@@ -47,6 +49,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($assigneeField !== null) {
             $assigneeId = ($assigneeField === '__none__' || $assigneeField === '') ? null : (int) $assigneeField;
         }
+        portal_authorize($currentAssignee === $assigneeId || portal_valid_assignee($pdo, $assigneeId));
 
         if (in_array($status, ['resolved', 'closed'], true)) {
             try {
@@ -272,11 +275,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'stop_timer') {
         $entryId = (int) ($_POST['entry_id'] ?? 0);
         $note = trim((string) ($_POST['timer_note'] ?? ''));
-        if ($entryId > 0) {
-            $minutes = portal_stop_time_entry($pdo, $entryId, $note);
-            portal_log_ticket_activity($pdo, (int) $ticket['id'], (int) $user['id'], 'timer_stopped', 'Sessão encerrada: ' . portal_format_minutes($minutes) . ' registrados.');
-            portal_flash('success', 'Atendimento encerrado. Tempo registrado: ' . portal_format_minutes($minutes) . '.');
-        }
+        portal_authorize($entryId > 0);
+        $minutes = portal_stop_time_entry($pdo, (int) $ticket['id'], $entryId, $note);
+        portal_authorize($minutes > 0);
+        portal_log_ticket_activity($pdo, (int) $ticket['id'], (int) $user['id'], 'timer_stopped', 'Sessão encerrada: ' . portal_format_minutes($minutes) . ' registrados.');
+        portal_flash('success', 'Atendimento encerrado. Tempo registrado: ' . portal_format_minutes($minutes) . '.');
     }
 
     portal_redirect('./ticket.php?id=' . urlencode($publicId));

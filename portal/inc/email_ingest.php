@@ -385,7 +385,7 @@ function portal_log_email_ingest(
 
 function portal_ingest_email_message(PDO $pdo, array $config, $imap, int $messageNumber): array
 {
-    $overviewList = imap_fetch_overview($imap, (string) $messageNumber, FT_UID) ?: imap_fetch_overview($imap, (string) $messageNumber, 0);
+    $overviewList = imap_fetch_overview($imap, (string) $messageNumber, 0);
     $overview = is_array($overviewList) && isset($overviewList[0]) ? $overviewList[0] : null;
     $header = imap_headerinfo($imap, $messageNumber);
 
@@ -397,7 +397,6 @@ function portal_ingest_email_message(PDO $pdo, array $config, $imap, int $messag
     $senderEmail = portal_extract_email_address($header);
     $subject = portal_decode_mime_header((string) ($overview->subject ?? 'Sem assunto'));
     $body = portal_strip_email_reply_noise(trim(portal_extract_email_body($imap, $messageNumber)));
-    $attachments = portal_extract_email_attachments($imap, $messageNumber);
 
     if ($messageId !== '' && portal_email_log_exists($pdo, $messageId)) {
         return ['status' => 'skipped', 'message' => 'Email já processado anteriormente.'];
@@ -436,6 +435,8 @@ function portal_ingest_email_message(PDO $pdo, array $config, $imap, int $messag
             ['email' => $senderEmail]
         );
     }
+
+    $attachments = portal_extract_email_attachments($imap, $messageNumber);
 
     $existingPublicId = portal_detect_ticket_id_from_subject($subject);
     $priority = portal_guess_priority_from_email($subject, $body, (string) ($config['default_priority'] ?? 'normal'));

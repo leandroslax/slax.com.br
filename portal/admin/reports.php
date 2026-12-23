@@ -4,6 +4,7 @@ declare(strict_types=1);
 require __DIR__ . '/../inc/bootstrap.php';
 
 $user = portal_require_admin();
+[$scopeSql, $scopeParams] = portal_ticket_scope_sql();
 
 // ── KPIs ──────────────────────────────────────────────────────────────────────
 $kpis = portal_fetch_one($pdo, "
@@ -21,9 +22,9 @@ $kpis = portal_fetch_one($pdo, "
                  THEN TIMESTAMPDIFF(HOUR, created_at, closed_at) END) AS avg_resolution_hours
     FROM (
         SELECT *, COALESCE(closed_at, updated_at) AS resolved_at_calc
-        FROM tickets
+        FROM tickets t WHERE 1 = 1{$scopeSql}
     ) t
-") ?? [];
+", $scopeParams) ?? [];
 
 $total            = (int) ($kpis['total'] ?? 0);
 $openCount        = (int) ($kpis['open_count'] ?? 0);
@@ -40,35 +41,34 @@ $avgHours         = $kpis['avg_resolution_hours'] !== null ? round((float) $kpis
 // ── Por status ────────────────────────────────────────────────────────────────
 $byStatus = portal_fetch_all($pdo, "
     SELECT status, COUNT(*) AS qty
-    FROM tickets
+    FROM tickets t WHERE 1 = 1{$scopeSql}
     GROUP BY status
     ORDER BY FIELD(status, 'open','in_progress','waiting_client','waiting_vendor','resolved','closed')
-");
+", $scopeParams);
 
 // ── Por prioridade ────────────────────────────────────────────────────────────
 $byPriority = portal_fetch_all($pdo, "
     SELECT priority, COUNT(*) AS qty
-    FROM tickets
+    FROM tickets t WHERE 1 = 1{$scopeSql}
     GROUP BY priority
     ORDER BY FIELD(priority, 'critical','high','normal','low')
-");
+", $scopeParams);
 
 // ── Por categoria ─────────────────────────────────────────────────────────────
 $byCategory = portal_fetch_all($pdo, "
     SELECT category, COUNT(*) AS qty
-    FROM tickets
+    FROM tickets t WHERE 1 = 1{$scopeSql}
     GROUP BY category
     ORDER BY qty DESC
-");
+", $scopeParams);
 
 // ── Série temporal — últimos 30 dias ─────────────────────────────────────────
 $timeSeries = portal_fetch_all($pdo, "
     SELECT DATE(created_at) AS day, COUNT(*) AS qty
-    FROM tickets
-    WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL 29 DAY)
+    FROM tickets t WHERE 1 = 1{$scopeSql} AND created_at >= DATE_SUB(CURDATE(), INTERVAL 29 DAY)
     GROUP BY DATE(created_at)
     ORDER BY day ASC
-");
+", $scopeParams);
 
 // Preenche dias sem chamados com 0
 $tsMap = [];
@@ -91,21 +91,21 @@ $topClients = portal_fetch_all($pdo, "
            SUM(t.status = 'closed') AS closed_count
     FROM tickets t
     INNER JOIN users u ON u.id = t.user_id
+    WHERE 1 = 1{$scopeSql}
     GROUP BY u.id
     ORDER BY total DESC
     LIMIT 10
-");
+", $scopeParams);
 
 // ── Tempo médio por prioridade ────────────────────────────────────────────────
 $avgByPriority = portal_fetch_all($pdo, "
     SELECT priority,
            ROUND(AVG(TIMESTAMPDIFF(HOUR, created_at, closed_at)), 1) AS avg_hours,
            COUNT(*) AS qty
-    FROM tickets
-    WHERE status = 'closed' AND closed_at IS NOT NULL
+    FROM tickets t WHERE 1 = 1{$scopeSql} AND status = 'closed' AND closed_at IS NOT NULL
     GROUP BY priority
     ORDER BY FIELD(priority, 'critical','high','normal','low')
-");
+", $scopeParams);
 
 // ── Helpers para JSON seguro ───────────────────────────────────────────────────
 function js_json(mixed $value): string

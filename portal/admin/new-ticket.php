@@ -48,7 +48,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $client = portal_fetch_one(
         $pdo,
-        "SELECT id, company_name, full_name, email FROM users WHERE id = :id AND account_type = 'client' LIMIT 1",
+        "SELECT id, company_name, full_name, email FROM users WHERE id = :id AND account_type = 'client' AND is_active = 1 LIMIT 1",
         ['id' => (int) $form['client_id']]
     );
 
@@ -75,7 +75,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $now = date('Y-m-d H:i:s');
         $dueAt = $sla !== null ? portal_due_at($now, (int) $sla['resolution_hours']) : null;
-        $assignedTo = (int) $form['assigned_to'] > 0 ? (int) $form['assigned_to'] : null;
+        $assignedTo = $form['assigned_to'] === '' ? null : (int) $form['assigned_to'];
+        portal_authorize(portal_valid_assignee($pdo, $assignedTo));
         $publicId = portal_public_id();
 
         portal_execute(

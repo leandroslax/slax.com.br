@@ -4,6 +4,7 @@ declare(strict_types=1);
 require __DIR__ . '/../inc/bootstrap.php';
 
 $user = portal_require_admin();
+[$scopeSql, $scopeParams] = portal_ticket_scope_sql();
 
 $monthParam = trim((string) ($_GET['month'] ?? date('Y-m')));
 try {
@@ -24,7 +25,7 @@ $todayOpen = portal_fetch_one(
         SUM(DATE(created_at) = CURDATE()) AS opened_today,
         SUM(status IN ('open', 'in_progress', 'waiting_client', 'waiting_vendor', 'resolved')) AS active_now,
         SUM(sla_due_at IS NOT NULL AND DATE(sla_due_at) = CURDATE()) AS due_today
-     FROM tickets"
+     FROM tickets t WHERE 1 = 1{$scopeSql}", $scopeParams
 ) ?? [];
 
 $upcoming = array_slice(

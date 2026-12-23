@@ -6,7 +6,7 @@ require __DIR__ . '/inc/bootstrap.php';
 $user = portal_require_login();
 $isAdmin = portal_is_admin();
 $term = trim((string) ($_GET['q'] ?? ''));
-$results = portal_global_search($pdo, $term, $isAdmin, (int) $user['id']);
+$results = portal_global_search($pdo, $term);
 
 $ticketBase = $isAdmin ? './admin/ticket.php?id=' : './ticket.php?id=';
 
@@ -40,7 +40,7 @@ portal_render_start('Busca', [
               <div class="p-search-hint">
                 <a class="p-chip" href="<?= portal_e($isAdmin ? './admin/tickets.php' : './tickets.php') ?>">Chamados</a>
                 <?php if ($isAdmin): ?>
-                  <a class="p-chip" href="./admin/clients.php">Clientes</a>
+                  <?php if (portal_can_register_clients()): ?><a class="p-chip" href="./admin/clients.php">Clientes</a><?php endif; ?>
                   <a class="p-chip" href="./admin/conhecimento.php">Base de conhecimento</a>
                   <a class="p-chip" href="./admin/reports.php">Indicadores</a>
                 <?php else: ?>

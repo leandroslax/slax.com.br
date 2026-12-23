@@ -13,7 +13,7 @@ services:
     volumes:
       - ../source/portal:/var/www/html/portal:ro
       - ./config.php:/run/slax-config.php:ro
-      - uploads:/var/www/html/portal/uploads
+      - uploads:/var/www/slax-private-uploads/tickets
     networks: [isolated]
     depends_on: [db]
   mail:

@@ -19,55 +19,6 @@ $findProject = static function (string $projectCode): ?array {
     return null;
 };
 
-$findRelatedTickets = static function (PDO $database, array $projectItem): array {
-    if (function_exists('portal_project_related_tickets')) {
-        return portal_project_related_tickets($database, $projectItem);
-    }
-
-    $client = trim((string) ($projectItem['client'] ?? ''));
-    $keywords = [];
-
-    foreach (preg_split('/\s+/', (string) ($projectItem['name'] ?? '')) as $word) {
-        $word = trim($word);
-        if (strlen($word) >= 4) {
-            $keywords[] = $word;
-        }
-    }
-
-    $params = [];
-    $where = [];
-
-    if ($client !== '' && strtolower($client) !== 'slax interno') {
-        $where[] = 'u.company_name = :company_name';
-        $params['company_name'] = $client;
-    }
-
-    $keywordFilters = [];
-    foreach (array_slice(array_unique($keywords), 0, 4) as $index => $keyword) {
-        $subjectPlaceholder = 'kw_subject_' . $index;
-        $environmentPlaceholder = 'kw_environment_' . $index;
-        $keywordFilters[] = "(t.subject LIKE :{$subjectPlaceholder} OR t.environment LIKE :{$environmentPlaceholder})";
-        $params[$subjectPlaceholder] = '%' . $keyword . '%';
-        $params[$environmentPlaceholder] = '%' . $keyword . '%';
-    }
-
-    if ($keywordFilters !== []) {
-        $where[] = '(' . implode(' OR ', $keywordFilters) . ')';
-    }
-
-    $sql = 'SELECT t.public_id, t.subject, t.status, t.priority, t.category, t.updated_at, u.company_name
-            FROM tickets t
-            INNER JOIN users u ON u.id = t.user_id';
-
-    if ($where !== []) {
-        $sql .= ' WHERE ' . implode(' AND ', $where);
-    }
-
-    $sql .= ' ORDER BY t.updated_at DESC LIMIT 8';
-
-    return portal_fetch_all($database, $sql, $params);
-};
-
 $project = $code !== '' ? $findProject($code) : null;
 
 if ($project === null) {
@@ -82,7 +33,7 @@ $relatedTickets = [];
 $relatedTicketError = null;
 
 try {
-    $relatedTickets = $findRelatedTickets($pdo, $project);
+    $relatedTickets = portal_project_related_tickets($pdo, $project);
 } catch (Throwable $exception) {
     $relatedTicketError = $exception->getMessage();
 }

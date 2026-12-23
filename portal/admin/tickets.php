@@ -49,6 +49,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'bulk_
     $bulkPriority = trim((string) ($_POST['bulk_priority'] ?? ''));
     $bulkAssignee = trim((string) ($_POST['bulk_assignee'] ?? ''));
 
+    portal_authorize(in_array($bulkStatus, ['', 'open', 'in_progress', 'waiting_client', 'waiting_vendor'], true));
     $hasStatus   = $bulkStatus !== '' && isset(portal_statuses()[$bulkStatus]);
     $hasPriority = $bulkPriority !== '' && isset(portal_priorities()[$bulkPriority]);
     $hasAssignee = $bulkAssignee !== '';
@@ -65,13 +66,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'bulk_
         }
         $rows = portal_fetch_all(
             $pdo,
-            "SELECT t.id, t.public_id, t.status, t.priority, t.assigned_to
+            "SELECT t.id, t.public_id, t.status, t.priority, t.category, t.closure_decision, t.assigned_to
              FROM tickets t
              WHERE t.id IN (" . implode(', ', $idPlaceholders) . ")" . $scopeSql,
             array_merge($idParams, $scopeParams)
         );
 
         $assigneeId = $bulkAssignee === '__none__' ? null : (int) $bulkAssignee;
+        portal_authorize(count($rows) === count($ids));
+        portal_authorize(!$hasAssignee || portal_valid_assignee($pdo, $assigneeId));
+        foreach ($rows as $row) {
+            portal_authorize(portal_ticket_can_act($user, $row, 'bulk_update'));
+            if ($hasStatus) {
+                portal_authorize(!in_array($row['status'], ['resolved', 'closed'], true) && !portal_ticket_is_pending_closure($row));
+            }
+        }
         $updated = 0;
 
         foreach ($rows as $row) {
@@ -103,7 +112,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'bulk_
             }
 
             $changes[] = 'updated_at = NOW()';
-            portal_execute($pdo, 'UPDATE tickets SET ' . implode(', ', $changes) . ' WHERE id = :id', $params);
+            $statement = $pdo->prepare('UPDATE tickets t SET ' . implode(', ', $changes) . ' WHERE id = :id' . $scopeSql);
+            $statement->execute($params + $scopeParams);
+            if ($statement->rowCount() !== 1) {
+                continue;
+            }
             portal_log_ticket_activity($pdo, (int) $row['id'], (int) $user['id'], 'bulk_update', 'Ação em massa — ' . implode('; ', $details));
             $updated++;
         }
@@ -155,7 +168,9 @@ $analysts = portal_fetch_all(
 );
 $clients = portal_fetch_all(
     $pdo,
-    "SELECT DISTINCT company_name FROM users WHERE account_type = 'client' AND is_active = 1 ORDER BY company_name"
+    "SELECT DISTINCT u.company_name FROM users u INNER JOIN tickets t ON t.user_id = u.id
+     WHERE u.account_type = 'client' AND u.is_active = 1{$scopeSql} ORDER BY u.company_name",
+    $scopeParams
 );
 $tags = portal_all_tags($pdo);
 

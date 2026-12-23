@@ -4,14 +4,16 @@ declare(strict_types=1);
 // ── Busca ou cria thread vinculada a um ticket específico ─────────────────────
 function portal_chat_thread_for_ticket(PDO $pdo, int $ticketId, int $clientUserId, bool $createIfMissing = true): ?array
 {
+    [$scopeSql, $scopeParams] = portal_ticket_scope_sql();
     $thread = portal_fetch_one(
         $pdo,
-        'SELECT ct.*, u.full_name AS client_name, u.company_name, u.email
+        'SELECT ct.*, t.user_id, t.assigned_to, t.category, u.full_name AS client_name, u.company_name, u.email
          FROM chat_threads ct
          INNER JOIN users u ON u.id = ct.client_user_id
-         WHERE ct.ticket_id = :ticket_id
+         INNER JOIN tickets t ON t.id = ct.ticket_id AND t.user_id = ct.client_user_id
+         WHERE ct.ticket_id = :ticket_id AND ct.client_user_id = :client_user_id' . $scopeSql . '
          LIMIT 1',
-        ['ticket_id' => $ticketId]
+        $scopeParams + ['ticket_id' => $ticketId, 'client_user_id' => $clientUserId]
     );
 
     if ($thread !== null || !$createIfMissing) {
@@ -22,8 +24,10 @@ function portal_chat_thread_for_ticket(PDO $pdo, int $ticketId, int $clientUserI
         portal_execute(
             $pdo,
             'INSERT INTO chat_threads (ticket_id, client_user_id, status, last_message_at, created_at, updated_at)
-             VALUES (:ticket_id, :client_user_id, "open", NULL, NOW(), NOW())',
-            ['ticket_id' => $ticketId, 'client_user_id' => $clientUserId]
+             SELECT t.id, t.user_id, "open", NULL, NOW(), NOW()
+             FROM tickets t
+             WHERE t.id = :ticket_id AND t.user_id = :client_user_id' . $scopeSql,
+            $scopeParams + ['ticket_id' => $ticketId, 'client_user_id' => $clientUserId]
         );
     } catch (PDOException $exception) {
         $sqlState = (string) ($exception->errorInfo[0] ?? '');
@@ -40,22 +44,24 @@ function portal_chat_thread_for_ticket(PDO $pdo, int $ticketId, int $clientUserI
 // ── Busca thread pelo ID (uso admin) ─────────────────────────────────────────
 function portal_chat_thread_by_id(PDO $pdo, int $threadId): ?array
 {
+    [$scopeSql, $scopeParams] = portal_ticket_scope_sql();
     return portal_fetch_one(
         $pdo,
-        'SELECT ct.*, u.full_name AS client_name, u.company_name, u.email,
+        'SELECT ct.*, t.user_id, t.assigned_to, t.category, u.full_name AS client_name, u.company_name, u.email,
                 t.public_id AS ticket_public_id, t.subject AS ticket_subject
          FROM chat_threads ct
          INNER JOIN users u ON u.id = ct.client_user_id
-         INNER JOIN tickets t ON t.id = ct.ticket_id
-         WHERE ct.id = :id
+         INNER JOIN tickets t ON t.id = ct.ticket_id AND t.user_id = ct.client_user_id
+         WHERE ct.id = :id' . $scopeSql . '
          LIMIT 1',
-        ['id' => $threadId]
+        $scopeParams + ['id' => $threadId]
     );
 }
 
 // ── Lista todas as threads para o painel admin ────────────────────────────────
 function portal_chat_threads_for_admin(PDO $pdo): array
 {
+    [$scopeSql, $scopeParams] = portal_ticket_scope_sql();
     return portal_fetch_all(
         $pdo,
         'SELECT
@@ -112,17 +118,21 @@ function portal_chat_threads_for_admin(PDO $pdo): array
             END AS unread_for_admin
          FROM chat_threads ct
          INNER JOIN users u ON u.id = ct.client_user_id
-         INNER JOIN tickets t ON t.id = ct.ticket_id
-         ORDER BY unread_for_admin DESC, COALESCE(ct.last_message_at, ct.updated_at, ct.created_at) DESC, ct.id DESC'
+         INNER JOIN tickets t ON t.id = ct.ticket_id AND t.user_id = ct.client_user_id
+         WHERE 1 = 1' . $scopeSql . '
+         ORDER BY unread_for_admin DESC, COALESCE(ct.last_message_at, ct.updated_at, ct.created_at) DESC, ct.id DESC',
+        $scopeParams
     );
 }
 
 function portal_chat_unread_total_for_admin(PDO $pdo): int
 {
+    [$scopeSql, $scopeParams] = portal_ticket_scope_sql();
     $row = portal_fetch_one(
         $pdo,
         'SELECT COUNT(*) AS total
          FROM chat_threads ct
+         INNER JOIN tickets t ON t.id = ct.ticket_id AND t.user_id = ct.client_user_id
          WHERE EXISTS (
             SELECT 1
             FROM chat_messages cm
@@ -132,7 +142,8 @@ function portal_chat_unread_total_for_admin(PDO $pdo): int
                 ct.last_read_admin_at IS NULL
                 OR cm.created_at > ct.last_read_admin_at
               )
-         )'
+         )' . $scopeSql,
+        $scopeParams
     );
 
     return (int) ($row['total'] ?? 0);
@@ -140,10 +151,12 @@ function portal_chat_unread_total_for_admin(PDO $pdo): int
 
 function portal_chat_unread_total_for_client(PDO $pdo, int $clientUserId): int
 {
+    [$scopeSql, $scopeParams] = portal_ticket_scope_sql();
     $row = portal_fetch_one(
         $pdo,
         'SELECT COUNT(*) AS total
          FROM chat_threads ct
+         INNER JOIN tickets t ON t.id = ct.ticket_id AND t.user_id = ct.client_user_id
          WHERE ct.client_user_id = :client_user_id
            AND EXISTS (
               SELECT 1
@@ -154,8 +167,8 @@ function portal_chat_unread_total_for_client(PDO $pdo, int $clientUserId): int
                   ct.last_read_client_at IS NULL
                   OR cm.created_at > ct.last_read_client_at
                 )
-           )',
-        ['client_user_id' => $clientUserId]
+           )' . $scopeSql,
+        $scopeParams + ['client_user_id' => $clientUserId]
     );
 
     return (int) ($row['total'] ?? 0);
@@ -203,11 +216,11 @@ function portal_chat_attachments_by_message(PDO $pdo, int $threadId): array
 // ── Valida acesso à thread ────────────────────────────────────────────────────
 function portal_chat_can_access(array $user, array $thread): bool
 {
-    if (($user['account_type'] ?? '') === 'admin') {
-        return true;
-    }
-
-    return (int) ($thread['client_user_id'] ?? 0) === (int) ($user['id'] ?? 0);
+    return isset($thread['ticket_id'], $thread['user_id'], $thread['client_user_id'])
+        && (int) $thread['ticket_id'] > 0
+        && (int) $thread['user_id'] > 0
+        && (int) $thread['client_user_id'] === (int) $thread['user_id']
+        && portal_ticket_can_access($user, $thread);
 }
 
 // ── Envia mensagem ────────────────────────────────────────────────────────────

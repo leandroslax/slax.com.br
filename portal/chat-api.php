@@ -6,12 +6,20 @@ require __DIR__ . '/inc/bootstrap.php';
 header('Content-Type: application/json; charset=UTF-8');
 
 $user = portal_require_login();
-$action = (string) ($_REQUEST['action'] ?? 'messages');
+$method = $_SERVER['REQUEST_METHOD'];
+$request = $method === 'POST' ? $_POST : $_GET;
+$action = (string) ($request['action'] ?? 'messages');
+if ($method === 'POST' && $action === 'send') {
+    portal_verify_csrf();
+} elseif ($method !== 'GET' || $action !== 'messages') {
+    http_response_code(405);
+    exit(json_encode(['ok' => false]));
+}
 
 // ── Resolução da thread ───────────────────────────────────────────────────────
 if ($user['account_type'] === 'admin') {
     // Admin acessa diretamente pelo thread_id
-    $threadId = (int) ($_REQUEST['thread_id'] ?? 0);
+    $threadId = (int) ($request['thread_id'] ?? 0);
 
     if ($threadId <= 0) {
         http_response_code(400);
@@ -22,7 +30,7 @@ if ($user['account_type'] === 'admin') {
     $thread = portal_chat_thread_by_id($pdo, $threadId);
 } else {
     // Cliente acessa pelo ticket_id — a thread é criada automaticamente se não existir
-    $ticketId = (int) ($_REQUEST['ticket_id'] ?? 0);
+    $ticketId = (int) ($request['ticket_id'] ?? 0);
 
     if ($ticketId <= 0) {
         http_response_code(400);
@@ -91,7 +99,6 @@ if ($action === 'messages') {
 
 // ── Envia mensagem ────────────────────────────────────────────────────────────
 if ($action === 'send') {
-    portal_verify_csrf();
     $message = trim((string) ($_POST['message'] ?? ''));
     $attachments = [];
 

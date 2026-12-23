@@ -4,6 +4,11 @@ declare(strict_types=1);
 require __DIR__ . '/../inc/bootstrap.php';
 
 $user = portal_require_admin();
+[$scopeSql, $scopeParams] = portal_ticket_scope_sql();
+
+$activeClientCount = portal_global_ticket_role($user)
+    ? "(SELECT COUNT(*) FROM users WHERE account_type = 'client' AND is_active = 1)"
+    : "COUNT(DISTINCT CASE WHEN t.user_id IN (SELECT id FROM users WHERE account_type = 'client' AND is_active = 1) THEN t.user_id END)";
 
 /* ── Indicadores da operação ─────────────────────────────────────────────── */
 $stats = portal_fetch_one(
@@ -22,10 +27,10 @@ $stats = portal_fetch_one(
         SUM(status NOT IN ('resolved', 'closed') AND sla_due_at IS NOT NULL AND sla_due_at >= NOW() AND sla_due_at <= DATE_ADD(NOW(), INTERVAL 2 HOUR)) AS due_soon_tickets,
         SUM(status = 'closed' AND DATE(closed_at) = CURDATE()) AS resolved_today,
         SUM(DATE(created_at) = CURDATE()) AS new_today,
-        (SELECT COUNT(*) FROM users WHERE account_type = 'client' AND is_active = 1) AS active_clients,
+        {$activeClientCount} AS active_clients,
         AVG(CASE WHEN status = 'closed' AND closed_at IS NOT NULL
                  THEN TIMESTAMPDIFF(HOUR, created_at, closed_at) END) AS avg_resolution_hours
-     FROM tickets"
+     FROM tickets t WHERE 1 = 1{$scopeSql}", $scopeParams
 ) ?? [];
 
 $activeTickets    = (int) ($stats['active_tickets'] ?? 0);
@@ -54,7 +59,7 @@ if ($avgHours !== null) {
 $csatAvg = null;
 $csatCount = 0;
 try {
-    $csatRow = portal_fetch_one($pdo, 'SELECT AVG(csat_score) AS avg_score, COUNT(csat_score) AS total FROM tickets WHERE csat_score IS NOT NULL') ?? [];
+    $csatRow = portal_fetch_one($pdo, "SELECT AVG(csat_score) AS avg_score, COUNT(csat_score) AS total FROM tickets t WHERE 1 = 1{$scopeSql} AND csat_score IS NOT NULL", $scopeParams) ?? [];
     $csatCount = (int) ($csatRow['total'] ?? 0);
     $csatAvg = $csatRow['avg_score'] !== null ? round((float) $csatRow['avg_score'], 1) : null;
 } catch (Throwable) {
@@ -70,18 +75,18 @@ $priorityTickets = portal_fetch_all(
      FROM tickets t
      INNER JOIN users u ON u.id = t.user_id
      LEFT JOIN users a ON a.id = t.assigned_to
-     WHERE t.status NOT IN ('resolved', 'closed')
+     WHERE 1 = 1{$scopeSql} AND t.status NOT IN ('resolved', 'closed')
      ORDER BY
         (t.sla_due_at IS NOT NULL AND t.sla_due_at < NOW()) DESC,
         CASE t.priority WHEN 'critical' THEN 1 WHEN 'high' THEN 2 WHEN 'normal' THEN 3 ELSE 4 END,
         (t.sla_due_at IS NULL) ASC,
         t.sla_due_at ASC,
         t.updated_at DESC
-     LIMIT 6"
+     LIMIT 6", $scopeParams
 );
 
 /* ── Distribuição por status e categoria ─────────────────────────────────── */
-$statusRows = portal_fetch_all($pdo, 'SELECT status, COUNT(*) AS qty FROM tickets GROUP BY status');
+$statusRows = portal_fetch_all($pdo, "SELECT status, COUNT(*) AS qty FROM tickets t WHERE 1 = 1{$scopeSql} GROUP BY status", $scopeParams);
 $statusMap = [];
 foreach ($statusRows as $row) {
     $statusMap[(string) $row['status']] = (int) $row['qty'];
@@ -90,10 +95,9 @@ foreach ($statusRows as $row) {
 $categoryRows = portal_fetch_all(
     $pdo,
     "SELECT category, COUNT(*) AS qty
-     FROM tickets
-     WHERE status NOT IN ('resolved', 'closed')
+     FROM tickets t WHERE 1 = 1{$scopeSql} AND status NOT IN ('resolved', 'closed')
      GROUP BY category
-     ORDER BY qty DESC"
+     ORDER BY qty DESC", $scopeParams
 );
 
 $health = [
@@ -108,9 +112,8 @@ $health = [
 $dailyRows = portal_fetch_all(
     $pdo,
     "SELECT DATE(created_at) AS day, COUNT(*) AS qty
-     FROM tickets
-     WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL 13 DAY)
-     GROUP BY DATE(created_at)"
+     FROM tickets t WHERE 1 = 1{$scopeSql} AND created_at >= DATE_SUB(CURDATE(), INTERVAL 13 DAY)
+     GROUP BY DATE(created_at)", $scopeParams
 );
 $dailyMap = [];
 foreach ($dailyRows as $row) {

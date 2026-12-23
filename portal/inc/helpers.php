@@ -64,7 +64,7 @@ function portal_verify_csrf(): void
     $token = (string) ($_POST['_csrf'] ?? '');
 
     if ($token === '' || !hash_equals(portal_csrf_token(), $token)) {
-        http_response_code(419);
+        http_response_code(403);
         exit('Token CSRF inválido. Recarregue a página e tente novamente.');
     }
 }
@@ -247,12 +247,12 @@ function portal_knowledge_access_types(): array
 
 function portal_upload_directory(): string
 {
-    return dirname(__DIR__) . '/uploads/tickets';
+    return (string) ($GLOBALS['portal_app_config']['app']['upload_directory'] ?? dirname(__DIR__, 3) . '/slax-private-uploads/tickets');
 }
 
 function portal_upload_public_path(string $fileName): string
 {
-    return portal_base_url('/uploads/tickets/' . ltrim($fileName, '/'));
+    return portal_base_url('/download.php?file=' . rawurlencode($fileName));
 }
 
 function portal_allowed_image_mimes(): array
@@ -699,8 +699,11 @@ function portal_project_related_tickets(PDO $pdo, array $project): array
             FROM tickets t
             INNER JOIN users u ON u.id = t.user_id';
 
+    [$scopeSql, $scopeParams] = portal_ticket_scope_sql();
+    $sql .= ' WHERE 1 = 1' . $scopeSql;
+    $params += $scopeParams;
     if ($where !== []) {
-        $sql .= ' WHERE ' . implode(' AND ', $where);
+        $sql .= ' AND (' . implode(' AND ', $where) . ')';
     }
 
     $sql .= " ORDER BY t.updated_at DESC LIMIT 8";
@@ -722,6 +725,7 @@ function portal_build_agenda_events(PDO $pdo, array $projects, DateTimeImmutable
 {
     $monthEnd = $monthStart->modify('last day of this month')->setTime(23, 59, 59);
 
+    [$scopeSql, $scopeParams] = portal_ticket_scope_sql();
     $ticketRows = portal_fetch_all(
         $pdo,
         'SELECT t.public_id, t.subject, t.status, t.priority, t.sla_due_at, t.updated_at, u.company_name
@@ -730,10 +734,10 @@ function portal_build_agenda_events(PDO $pdo, array $projects, DateTimeImmutable
          WHERE (
             (t.sla_due_at IS NOT NULL AND t.sla_due_at BETWEEN :sla_start AND :sla_end)
             OR t.updated_at BETWEEN :upd_start AND :upd_end
-         )
+         )' . $scopeSql . '
          ORDER BY COALESCE(t.sla_due_at, t.updated_at) ASC
          LIMIT 20',
-        [
+        $scopeParams + [
             'sla_start' => $monthStart->format('Y-m-d H:i:s'),
             'sla_end'   => $monthEnd->format('Y-m-d H:i:s'),
             'upd_start' => $monthStart->format('Y-m-d H:i:s'),

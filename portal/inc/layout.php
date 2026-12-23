@@ -60,7 +60,9 @@ function portal_nav_items(bool $isAdmin, string $portalRoot): array
             ['href' => $portalRoot . '/admin/tickets.php',      'label' => 'Chamados',         'icon' => 'inbox',     'group' => 'Atendimento', 'badge' => $ticketBadge, 'alert' => $overdueBadge],
             ['href' => $portalRoot . '/admin/chat.php',         'label' => 'Chat',             'icon' => 'message',   'group' => 'Atendimento', 'badge' => $chatBadge],
             ['href' => $portalRoot . '/admin/agenda.php',       'label' => 'Agenda',           'icon' => 'calendar',  'group' => 'Atendimento'],
-            ['href' => $portalRoot . '/admin/clients.php',      'label' => 'Clientes',         'icon' => 'users',     'group' => 'Gestão'],
+            ...(portal_can_register_clients() ? [
+                ['href' => $portalRoot . '/admin/clients.php',      'label' => 'Clientes',         'icon' => 'users',     'group' => 'Gestão'],
+            ] : []),
             ['href' => $portalRoot . '/admin/projects.php',     'label' => 'Projetos',         'icon' => 'briefcase', 'group' => 'Gestão'],
             ['href' => $portalRoot . '/admin/slas.php',         'label' => 'SLAs',             'icon' => 'timer',     'group' => 'Gestão'],
             ['href' => $portalRoot . '/admin/reports.php',      'label' => 'Indicadores',      'icon' => 'chart',     'group' => 'Gestão'],

@@ -22,7 +22,7 @@ if (!$chatMigrationPending) {
         $selectedThread = portal_chat_thread_by_id($pdo, $requestedThreadId);
     }
 
-    if ($selectedThread === null && $threads !== []) {
+    if ($requestedThreadId === 0 && $threads !== []) {
         $selectedThread = portal_chat_thread_by_id($pdo, (int) $threads[0]['id']);
     }
 

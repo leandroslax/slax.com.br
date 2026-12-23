@@ -46,25 +46,42 @@ function portal_user_role(): string
     if ($user === null || ($user['account_type'] ?? '') !== 'admin') {
         return '';
     }
-    return (string) ($user['role'] ?? 'analyst');
+    return (string) ($user['role'] ?? '');
 }
 
 /** Categorias de equipe do usuário logado como array de strings. */
 function portal_user_team_categories(): array
 {
-    $user = portal_current_user();
-    if ($user === null) {
+    return portal_team_categories_for(portal_current_user() ?? []);
+}
+
+function portal_team_categories_for(array $user): array
+{
+    $values = $user['team_categories'] ?? [];
+    if (is_string($values)) {
+        $values = json_decode($values);
+    }
+    if (!is_array($values) || !array_is_list($values)) {
         return [];
     }
-    $raw = $user['team_categories'] ?? null;
-    if ($raw === null || $raw === '') {
-        return [];
+    foreach ($values as $value) {
+        if (!is_string($value) || trim($value) === '') {
+            return [];
+        }
     }
-    if (is_array($raw)) {
-        return $raw;
+    return $values;
+}
+
+function portal_known_identity(array $user): bool
+{
+    $id = $user['id'] ?? null;
+    if ((!is_int($id) && !is_string($id)) || !filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])
+        || (array_key_exists('is_active', $user) && !in_array($user['is_active'], [1, '1'], true))) {
+        return false;
     }
-    $decoded = json_decode((string) $raw, true);
-    return is_array($decoded) ? $decoded : [];
+    $type = $user['account_type'] ?? '';
+    $role = $user['role'] ?? null;
+    return $type === 'client' || ($type === 'admin' && is_string($role) && isset(portal_roles()[$role]));
 }
 
 function portal_is_ceo(): bool
@@ -94,7 +111,7 @@ function portal_is_commercial(): bool
  */
 function portal_can_register_clients(): bool
 {
-    if (!portal_is_admin()) {
+    if (!portal_is_admin() || !portal_known_identity(portal_current_user() ?? [])) {
         return false;
     }
     $role = portal_user_role();
@@ -106,7 +123,7 @@ function portal_can_register_clients(): bool
  * conforme o papel do usuário logado.
  *
  * Uso:
- *   [$scopeSql, $scopeParams] = portal_ticket_scope_sql('t', $pdo);
+ *   [$scopeSql, $scopeParams] = portal_ticket_scope_sql('t');
  *   $sql .= $scopeSql;
  *   $params = array_merge($params, $scopeParams);
  *
@@ -116,69 +133,66 @@ function portal_can_register_clients(): bool
 function portal_ticket_scope_sql(string $alias = 't'): array
 {
     if (!preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*$/', $alias)) { throw new InvalidArgumentException('Alias inválido.'); }
-    $role = portal_user_role();
-    $user = portal_current_user();
-    $userId = (int) ($user['id'] ?? 0);
-    if ($userId < 1) { return [' AND 1 = 0', []]; }
-    if (($user['account_type'] ?? '') === 'client') { return [" AND {$alias}.user_id = :scope_uid", ['scope_uid' => $userId]]; }
-    if (($user['account_type'] ?? '') !== 'admin' || !isset(portal_roles()[$role])) { return [' AND 1 = 0', []]; }
-
-    // CEO e support vêem tudo — sem cláusula adicional
-    if (in_array($role, ['ceo', 'support', 'commercial'], true)) {
+    $user = portal_current_user() ?? [];
+    if (!portal_known_identity($user)) {
+        return [' AND 1 = 0', []];
+    }
+    $params = ['scope_uid' => (int) $user['id']];
+    if ($user['account_type'] === 'client') {
+        return [" AND {$alias}.user_id = :scope_uid", $params];
+    }
+    if (portal_global_ticket_role($user)) {
         return ['', []];
     }
-
-    $categories = portal_user_team_categories();
-
-    // Gerente / coordenador: vê chamados da(s) sua(s) categoria(s)/equipe
-    // OU chamados atribuídos a ele diretamente
-    if ($role === 'manager' || $role === 'coordinator') {
-        if ($categories === []) {
-            // Sem categorias definidas: vê só os seus
-            return [
-                " AND {$alias}.assigned_to = :scope_uid",
-                ['scope_uid' => $userId],
-            ];
-        }
-
-        $placeholders = implode(', ', array_map(fn($i) => ":scope_cat{$i}", array_keys($categories)));
-        $params = ['scope_uid' => $userId];
-        foreach ($categories as $i => $cat) {
-            $params["scope_cat{$i}"] = $cat;
-        }
-        return [
-            " AND ({$alias}.assigned_to = :scope_uid OR {$alias}.category IN ({$placeholders}))",
-            $params,
-        ];
+    if (!in_array($user['role'], ['manager', 'coordinator', 'analyst'], true)) {
+        return [' AND 1 = 0', []];
     }
-
-    // Analista: vê somente chamados atribuídos a ele OU da sua categoria (sem dono)
-    // OU chamados em projetos vinculados a ele (implementado quando project_members existir)
-    if ($role === 'analyst') {
-        if ($categories === []) {
-            // Sem categoria: só os atribuídos a ele
-            return [
-                " AND {$alias}.assigned_to = :scope_uid",
-                ['scope_uid' => $userId],
-            ];
-        }
-
-        $placeholders = implode(', ', array_map(fn($i) => ":scope_cat{$i}", array_keys($categories)));
-        $params = ['scope_uid' => $userId];
-        foreach ($categories as $i => $cat) {
-            $params["scope_cat{$i}"] = $cat;
-        }
-        return [
-            " AND ({$alias}.assigned_to = :scope_uid OR ({$alias}.assigned_to IS NULL AND {$alias}.category IN ({$placeholders})))",
-            $params,
-        ];
+    $assigned = "{$alias}.assigned_to = :scope_uid";
+    $categories = portal_team_categories_for($user);
+    if (!$categories) {
+        return [" AND {$assigned}", $params];
     }
+    $keys = [];
+    foreach ($categories as $i => $category) {
+        $keys[] = ":scope_cat{$i}";
+        $params["scope_cat{$i}"] = $category;
+    }
+    $team = "BINARY {$alias}.category IN (" . implode(', ', $keys) . ')';
+    if ($user['role'] === 'analyst') {
+        $team = "({$alias}.assigned_to IS NULL AND {$team})";
+    }
+    return [" AND ({$assigned} OR {$team})", $params];
+}
 
-    // Fallback seguro: só os próprios
-    return [
-        " AND {$alias}.assigned_to = :scope_uid",
-        ['scope_uid' => $userId],
-    ];
+function portal_global_ticket_role(array $user): bool
+{
+    return ($user['account_type'] ?? '') === 'admin'
+        && in_array($user['role'] ?? '', ['ceo', 'support', 'commercial'], true);
+}
+
+function portal_authorize(bool $allowed): void
+{
+    if (!$allowed) {
+        http_response_code(403);
+        exit('Acesso negado.');
+    }
+}
+
+function portal_can_manage_account(string $type): bool
+{
+    return portal_can_register_clients() && ($type === 'client' || ($type === 'admin' && portal_is_ceo()));
+}
+
+function portal_valid_assignee(PDO $pdo, ?int $id): bool
+{
+    if ($id === null) {
+        return true;
+    }
+    $target = portal_fetch_one($pdo,
+        "SELECT id, account_type, role FROM users WHERE id = :id AND account_type = 'admin' AND is_active = 1",
+        ['id' => $id]
+    );
+    return $target !== null && portal_known_identity($target);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -192,7 +206,7 @@ function portal_login(PDO $pdo, string $email, string $password): bool
         ['email' => mb_strtolower(trim($email))]
     );
 
-    if ($user === null || !password_verify($password, $user['password_hash'])) {
+    if ($user === null || !portal_known_identity($user) || !password_verify($password, $user['password_hash'])) {
         return false;
     }
 
@@ -200,7 +214,7 @@ function portal_login(PDO $pdo, string $email, string $password): bool
         'access_stamp'    => portal_access_stamp($user),
         'id'              => (int) $user['id'],
         'account_type'    => $user['account_type'],
-        'role'            => $user['role'] ?? 'analyst',
+        'role'            => $user['role'] ?? '',
         'team_categories' => $user['team_categories'] ?? null,
         'full_name'       => $user['full_name'],
         'company_name'    => $user['company_name'],
@@ -236,6 +250,7 @@ function portal_require_login(): array
         portal_redirect(portal_base_url('/login.php'));
     }
 
+    portal_authorize(portal_known_identity($user));
     return $user;
 }
 
@@ -283,7 +298,7 @@ function portal_refresh_identity(PDO $pdo): void
     $cached = portal_current_user();
     if ($cached === null) { return; }
     $fresh = portal_fetch_one($pdo, 'SELECT * FROM users WHERE id = :id LIMIT 1', ['id' => (int) ($cached['id'] ?? 0)]);
-    if ($fresh === null || (int) $fresh['is_active'] !== 1 || !isset($cached['access_stamp']) || !hash_equals($cached['access_stamp'], portal_access_stamp($fresh))) {
+    if ($fresh === null || !portal_known_identity($fresh) || !isset($cached['access_stamp']) || !hash_equals($cached['access_stamp'], portal_access_stamp($fresh))) {
         portal_logout();
     }
 }
@@ -291,15 +306,38 @@ function portal_refresh_identity(PDO $pdo): void
 /** Mirrors portal_ticket_scope_sql; all callers must supply an authoritative ticket. */
 function portal_ticket_can_access(array $user, array $ticket): bool
 {
-    $id = (int) ($user['id'] ?? 0);
-    if ($id < 1) { return false; }
-    if (($user['account_type'] ?? '') === 'client') { return (int) ($ticket['user_id'] ?? 0) === $id; }
-    $role = $user['role'] ?? '';
-    if (($user['account_type'] ?? '') !== 'admin' || !isset(portal_roles()[$role])) { return false; }
-    if (in_array($role, ['ceo','support','commercial'], true)) { return true; }
-    if ((int) ($ticket['assigned_to'] ?? 0) === $id) { return true; }
-    $categories = $user['team_categories'] ?? [];
-    if (is_string($categories)) { $categories = json_decode($categories, true); }
-    $matches = is_array($categories) && in_array($ticket['category'] ?? '', $categories, true);
-    return $matches && ($role !== 'analyst' || empty($ticket['assigned_to']));
+    if (!portal_known_identity($user)) {
+        return false;
+    }
+    $id = (int) $user['id'];
+    if ($user['account_type'] === 'client') {
+        return (int) ($ticket['user_id'] ?? 0) === $id;
+    }
+    if (portal_global_ticket_role($user)) {
+        return true;
+    }
+    if (!in_array($user['role'], ['manager', 'coordinator', 'analyst'], true)) {
+        return false;
+    }
+    if ((int) ($ticket['assigned_to'] ?? 0) === $id) {
+        return true;
+    }
+    return in_array($ticket['category'] ?? '', portal_team_categories_for($user), true)
+        && ($user['role'] !== 'analyst' || (array_key_exists('assigned_to', $ticket) && $ticket['assigned_to'] === null));
+}
+
+function portal_ticket_can_act(array $user, array $ticket, string $action): bool
+{
+    if (!portal_ticket_can_access($user, $ticket)) {
+        return false;
+    }
+    if ($user['account_type'] === 'admin') {
+        return in_array($action, ['update_meta', 'reply', 'assign', 'start_timer', 'stop_timer', 'bulk_update'], true);
+    }
+    return match ($action) {
+        'reply' => true,
+        'approve_closure', 'reject_closure' => portal_ticket_is_pending_closure($ticket),
+        'reopen_ticket', 'csat' => ($ticket['status'] ?? '') === 'closed',
+        default => false,
+    };
 }

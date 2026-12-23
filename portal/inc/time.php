@@ -54,16 +54,16 @@ function portal_start_time_entry(PDO $pdo, int $ticketId, int $userId): int
 }
 
 // ── Encerra uma sessão de atendimento pelo ID da entrada ──────────────────────
-function portal_stop_time_entry(PDO $pdo, int $entryId, string $note = ''): int
+function portal_stop_time_entry(PDO $pdo, int $ticketId, int $entryId, string $note = ''): int
 {
     $entry = portal_fetch_one(
         $pdo,
         'SELECT *,
                 GREATEST(TIMESTAMPDIFF(MINUTE, started_at, NOW()), 1) AS elapsed_minutes
          FROM ticket_time_entries
-         WHERE id = :id AND ended_at IS NULL
+         WHERE id = :id AND ticket_id = :ticket_id AND ended_at IS NULL
          LIMIT 1',
-        ['id' => $entryId]
+        ['id' => $entryId, 'ticket_id' => $ticketId]
     );
 
     if ($entry === null) {
@@ -72,21 +72,21 @@ function portal_stop_time_entry(PDO $pdo, int $entryId, string $note = ''): int
 
     $minutes = max(1, (int) ($entry['elapsed_minutes'] ?? 1));
 
-    portal_execute(
-        $pdo,
+    $statement = $pdo->prepare(
         'UPDATE ticket_time_entries
          SET ended_at = NOW(),
              duration_minutes = :duration,
              note = :note
-         WHERE id = :id',
-        [
-            'duration' => max(1, $minutes),
-            'note'     => $note !== '' ? $note : null,
-            'id'       => $entryId,
-        ]
+         WHERE id = :id AND ticket_id = :ticket_id AND ended_at IS NULL'
     );
+    $statement->execute([
+        'ticket_id' => $ticketId,
+        'duration' => $minutes,
+        'note' => $note !== '' ? $note : null,
+        'id' => $entryId,
+    ]);
 
-    return max(1, $minutes);
+    return $statement->rowCount() === 1 ? $minutes : 0;
 }
 
 // ── Encerra todas as entradas abertas de um chamado ───────────────────────────
@@ -99,7 +99,7 @@ function portal_stop_open_entries(PDO $pdo, int $ticketId, string $note = ''): v
     );
 
     foreach ($open as $entry) {
-        portal_stop_time_entry($pdo, (int) $entry['id'], $note);
+        portal_stop_time_entry($pdo, $ticketId, (int) $entry['id'], $note);
     }
 }
 
@@ -148,8 +148,8 @@ function portal_assign_ticket(PDO $pdo, int $ticketId, int $adminUserId): void
 // ── Dados de horas por chamado para relatório ─────────────────────────────────
 function portal_time_report(PDO $pdo, ?string $from = null, ?string $to = null): array
 {
-    $where = 'te.ended_at IS NOT NULL';
-    $params = [];
+    [$scope, $params] = portal_ticket_scope_sql();
+    $where = 'te.ended_at IS NOT NULL' . $scope;
 
     if ($from !== null) {
         $where .= ' AND te.started_at >= :from';
@@ -187,6 +187,7 @@ function portal_time_report(PDO $pdo, ?string $from = null, ?string $to = null):
 // ── Sessões abertas no período/instante atual ────────────────────────────────
 function portal_open_time_entries(PDO $pdo): array
 {
+    [$scope, $params] = portal_ticket_scope_sql();
     return portal_fetch_all(
         $pdo,
         "SELECT
@@ -203,16 +204,17 @@ function portal_open_time_entries(PDO $pdo): array
          INNER JOIN tickets t      ON t.id = te.ticket_id
          INNER JOIN users u_client ON u_client.id = t.user_id
          INNER JOIN users u_admin  ON u_admin.id = te.user_id
-         WHERE te.ended_at IS NULL
-         ORDER BY te.started_at DESC"
+         WHERE te.ended_at IS NULL{$scope}
+         ORDER BY te.started_at DESC",
+        $params
     );
 }
 
 // ── Resumo de horas por chamado ───────────────────────────────────────────────
 function portal_time_summary_by_ticket(PDO $pdo, ?string $from = null, ?string $to = null): array
 {
-    $where = 'te.ended_at IS NOT NULL';
-    $params = [];
+    [$scope, $params] = portal_ticket_scope_sql();
+    $where = 'te.ended_at IS NOT NULL' . $scope;
 
     if ($from !== null) {
         $where .= ' AND te.started_at >= :from';
@@ -247,8 +249,8 @@ function portal_time_summary_by_ticket(PDO $pdo, ?string $from = null, ?string $
 // ── Resumo de horas por cliente para faturamento ──────────────────────────────
 function portal_billing_summary(PDO $pdo, ?string $from = null, ?string $to = null): array
 {
-    $where = 'te.ended_at IS NOT NULL';
-    $params = [];
+    [$scope, $params] = portal_ticket_scope_sql();
+    $where = 'te.ended_at IS NOT NULL' . $scope;
 
     if ($from !== null) {
         $where .= ' AND te.started_at >= :from';
