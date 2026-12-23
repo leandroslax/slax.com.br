@@ -32,7 +32,7 @@ function portal_is_logged_in(): bool
 function portal_is_admin(): bool
 {
     $user = portal_current_user();
-    return $user !== null && $user['account_type'] === 'admin';
+    return $user !== null && ($user['account_type'] ?? '') === 'admin';
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -43,7 +43,7 @@ function portal_is_admin(): bool
 function portal_user_role(): string
 {
     $user = portal_current_user();
-    if ($user === null || $user['account_type'] !== 'admin') {
+    if ($user === null || ($user['account_type'] ?? '') !== 'admin') {
         return '';
     }
     return (string) ($user['role'] ?? 'analyst');
@@ -115,12 +115,16 @@ function portal_can_register_clients(): bool
  */
 function portal_ticket_scope_sql(string $alias = 't'): array
 {
+    if (!preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*$/', $alias)) { throw new InvalidArgumentException('Alias inválido.'); }
     $role = portal_user_role();
     $user = portal_current_user();
     $userId = (int) ($user['id'] ?? 0);
+    if ($userId < 1) { return [' AND 1 = 0', []]; }
+    if (($user['account_type'] ?? '') === 'client') { return [" AND {$alias}.user_id = :scope_uid", ['scope_uid' => $userId]]; }
+    if (($user['account_type'] ?? '') !== 'admin' || !isset(portal_roles()[$role])) { return [' AND 1 = 0', []]; }
 
     // CEO e support vêem tudo — sem cláusula adicional
-    if (in_array($role, ['ceo', 'support', 'commercial', ''], true)) {
+    if (in_array($role, ['ceo', 'support', 'commercial'], true)) {
         return ['', []];
     }
 
@@ -132,7 +136,7 @@ function portal_ticket_scope_sql(string $alias = 't'): array
         if ($categories === []) {
             // Sem categorias definidas: vê só os seus
             return [
-                " AND ({$alias}.assigned_to = :scope_uid OR {$alias}.assigned_to IS NULL)",
+                " AND {$alias}.assigned_to = :scope_uid",
                 ['scope_uid' => $userId],
             ];
         }
@@ -193,6 +197,7 @@ function portal_login(PDO $pdo, string $email, string $password): bool
     }
 
     $_SESSION['portal_user'] = [
+        'access_stamp'    => portal_access_stamp($user),
         'id'              => (int) $user['id'],
         'account_type'    => $user['account_type'],
         'role'            => $user['role'] ?? 'analyst',
@@ -238,7 +243,7 @@ function portal_require_admin(): array
 {
     $user = portal_require_login();
 
-    if ($user['account_type'] !== 'admin') {
+    if (($user['account_type'] ?? '') !== 'admin') {
         portal_flash('error', 'Esta área é exclusiva para administradores.');
         portal_redirect(portal_base_url('/dashboard.php'));
     }
@@ -264,4 +269,37 @@ function portal_require_role(array $allowedRoles): array
     }
 
     return $user;
+}
+
+
+/** Changes to identity, role, team, activation or password invalidate existing sessions. */
+function portal_access_stamp(array $user): string
+{
+    return hash('sha256', json_encode(array_intersect_key($user, array_flip(['id','account_type','role','team_categories','is_active','password_hash'])), JSON_THROW_ON_ERROR));
+}
+
+function portal_refresh_identity(PDO $pdo): void
+{
+    $cached = portal_current_user();
+    if ($cached === null) { return; }
+    $fresh = portal_fetch_one($pdo, 'SELECT * FROM users WHERE id = :id LIMIT 1', ['id' => (int) ($cached['id'] ?? 0)]);
+    if ($fresh === null || (int) $fresh['is_active'] !== 1 || !isset($cached['access_stamp']) || !hash_equals($cached['access_stamp'], portal_access_stamp($fresh))) {
+        portal_logout();
+    }
+}
+
+/** Mirrors portal_ticket_scope_sql; all callers must supply an authoritative ticket. */
+function portal_ticket_can_access(array $user, array $ticket): bool
+{
+    $id = (int) ($user['id'] ?? 0);
+    if ($id < 1) { return false; }
+    if (($user['account_type'] ?? '') === 'client') { return (int) ($ticket['user_id'] ?? 0) === $id; }
+    $role = $user['role'] ?? '';
+    if (($user['account_type'] ?? '') !== 'admin' || !isset(portal_roles()[$role])) { return false; }
+    if (in_array($role, ['ceo','support','commercial'], true)) { return true; }
+    if ((int) ($ticket['assigned_to'] ?? 0) === $id) { return true; }
+    $categories = $user['team_categories'] ?? [];
+    if (is_string($categories)) { $categories = json_decode($categories, true); }
+    $matches = is_array($categories) && in_array($ticket['category'] ?? '', $categories, true);
+    return $matches && ($role !== 'analyst' || empty($ticket['assigned_to']));
 }

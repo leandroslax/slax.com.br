@@ -17,7 +17,7 @@ $ticket = portal_fetch_one(
     ['public_id' => $publicId]
 );
 
-if ($ticket === null) {
+if ($ticket === null || !portal_ticket_can_access($user, $ticket)) {
     http_response_code(404);
     exit('Chamado não encontrado.');
 }

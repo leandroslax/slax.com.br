@@ -27,6 +27,7 @@ require_once __DIR__ . '/closure.php';
 
 try {
     $pdo = portal_db($config['db']);
+    portal_refresh_identity($pdo);
     try {
         portal_auto_close_due_tickets($pdo, $config['mail'] ?? []);
     } catch (Throwable) {
