@@ -105,6 +105,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             portal_finish_request($pdo, (int) $user['id'], $key, $ticketId);
+            classification_opened($pdo,$ticketPk,(int)$user["id"]);
             $createdTicketId = $ticketId;
             $createdDueAt = $dueAt;
         } catch (Throwable $exception) {

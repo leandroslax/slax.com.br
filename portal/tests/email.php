@@ -42,7 +42,9 @@ $tag='mail' .bin2hex(random_bytes(6));$sender=$tag.'@example.test';$recipient='i
 try{
 $pdo->prepare('INSERT INTO users(account_type,company_name,full_name,email,password_hash,created_at,updated_at) VALUES(?,?,?,?,?,NOW(),NOW())')->execute(['client','SYNTHETIC',$tag,$sender,password_hash(bin2hex(random_bytes(12)),PASSWORD_DEFAULT)]);$uid=(int)$pdo->lastInsertId();
 send_local($sender,$recipient,'Synthetic new',$tag.'-1');$box=imap_open('{mail:3143/imap/notls}INBOX',$recipient,'synthetic');ck($box!==false,'local IMAP');imap_reopen($box,'{mail:3143/imap/notls}INBOX');
-$cfg=['create_unknown_clients'=>false,'default_category'=>'dba','default_priority'=>'normal'];$result=portal_ingest_email_message($pdo,$cfg,$box,1);ck($result['status']==='new_ticket','email creates ticket');$ticket=portal_fetch_one($pdo,'SELECT * FROM tickets WHERE user_id=:id',['id'=>$uid]);ck($ticket!==null,'ticket owner');$n=(int)$pdo->query('SELECT COUNT(*) FROM ticket_attachments WHERE ticket_id='.(int)$ticket['id'])->fetchColumn();ck($n===1,'email PNG attachment');
+$cfg=['create_unknown_clients'=>false,'default_category'=>'dba','default_priority'=>'normal'];$result=portal_ingest_email_message($pdo,$cfg,$box,1);ck($result['status']==='new_ticket','email creates ticket');$ticket=portal_fetch_one($pdo,'SELECT * FROM tickets WHERE user_id=:id',['id'=>$uid]);ck($ticket!==null,'ticket owner');
+if (classification_enabled()) ck(count(portal_fetch_all($pdo,'SELECT id FROM classification_mock WHERE ticket_id=? AND tenant=?',[$ticket['id'],$uid]))===1,'one email MOCK');
+$n=(int)$pdo->query('SELECT COUNT(*) FROM ticket_attachments WHERE ticket_id='.(int)$ticket['id'])->fetchColumn();ck($n===1,'email PNG attachment');
 $result=portal_ingest_email_message($pdo,$cfg,$box,1);ck($result['status']==='skipped','same message id idempotent');
 send_local($sender,$recipient,'Re: '.$ticket['public_id'],$tag.'-2');imap_reopen($box,'{mail:3143/imap/notls}INBOX');$result=portal_ingest_email_message($pdo,$cfg,$box,2);ck($result['status']==='comment','reply bound to ticket');ck((int)$pdo->query('SELECT COUNT(*) FROM tickets WHERE user_id='.$uid)->fetchColumn()===1,'reply no duplicate ticket');ck((int)$pdo->query('SELECT COUNT(*) FROM ticket_attachments WHERE ticket_id='.(int)$ticket['id'])->fetchColumn()===2,'reply PNG attachment');
 $pdo->prepare('INSERT INTO users(account_type,company_name,full_name,email,password_hash,created_at,updated_at) VALUES(?,?,?,?,?,NOW(),NOW())')
@@ -95,5 +97,9 @@ echo "PASS $checks real local SMTP/IMAP checks: image, new ticket, reply associa
 if ($otherId) {
     $pdo->prepare('DELETE FROM ticket_email_messages WHERE sender_email=?')->execute([$otherSender]);
     $pdo->exec('DELETE FROM users WHERE id='.$otherId);
+}
+if (classification_enabled()) foreach ([$uid??0,$otherId??0] as $tenant) {
+    portal_execute($pdo,'DELETE FROM classification_mock WHERE tenant=?',[$tenant]);
+    portal_execute($pdo,'DELETE FROM classification_budget WHERE tenant=?',[$tenant]);
 }
 if($box){imap_delete($box,'1:*');imap_expunge($box);imap_close($box);}if($uid){$names=$pdo->query('SELECT a.file_name FROM ticket_attachments a INNER JOIN tickets t ON t.id=a.ticket_id WHERE t.user_id='.$uid)->fetchAll(PDO::FETCH_COLUMN);$pdo->prepare('DELETE FROM ticket_email_messages WHERE sender_email=?')->execute([$sender]);$pdo->exec('DELETE FROM users WHERE id='.$uid);foreach($names as $name){@unlink(portal_upload_directory().'/'.$name);}}}

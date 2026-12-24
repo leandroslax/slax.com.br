@@ -85,6 +85,7 @@ try {
         $t=$tickets[0];
         check4($t['status']==='open' && $t['priority']===($i?'critical':'high') &&
             $t['source']==='zabbix' && $t['sla_due_at']===$t['resolution_due']);
+        if (classification_enabled()) check4(count(portal_fetch_all($db,'SELECT id FROM classification_mock WHERE ticket_id=? AND tenant=?',[$t['id'],$owner]))===1);
         check4(count(portal_fetch_all($db,'SELECT id FROM zbx_event WHERE instance=? AND ticket_id=?',[$name,$t['id']]))===2);
         check4(count(portal_fetch_all($db,'SELECT id FROM service_event WHERE ticket_id=?',[$t['id']]))===1);
         $_SESSION['portal_user']=['id'=>$owner,'account_type'=>'client'];
@@ -107,6 +108,10 @@ try {
         $name=$prefix.'-'.$i;
         portal_execute($db,'DELETE FROM zbx_event WHERE instance=?',[$name]);
         portal_execute($db,'DELETE FROM zbx_source WHERE instance=?',[$name]);
+        if (classification_enabled()) {
+            portal_execute($db,'DELETE FROM classification_mock WHERE tenant=?',[$owner]);
+            portal_execute($db,'DELETE FROM classification_budget WHERE tenant=?',[$owner]);
+        }
         portal_execute($db,'DELETE FROM users WHERE id=?',[$owner]);
     }
 }

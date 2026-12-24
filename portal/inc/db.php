@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/classification.php';
 require_once __DIR__.'/service.php';
 
 function portal_db(array $config): PDO

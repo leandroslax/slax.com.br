@@ -109,6 +109,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         portal_log_ticket_activity($pdo, $ticketId, (int) $user['id'], 'created', 'Chamado aberto pelo time de atendimento.');
 
         portal_finish_request($pdo, (int) $user['id'], $key, $publicId);
+        classification_opened($pdo,$ticketId,(int)$client["id"]);
         try {
             portal_send_mail(
                 $config['mail'],

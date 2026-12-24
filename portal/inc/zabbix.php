@@ -57,7 +57,7 @@ function zbx_ticket(PDO $db,int $client,array $e): int
 }
 
 // Caller holds the source row through commit, including during credential rotation.
-function zbx_record(PDO $db,string $instance,int $client,array $e): array
+function zbx_record(PDO $db,string $instance,int $client,array $e,?int &$opened=null): array
 {
     $problem=$e['problem_id'];
     $event=$e['event_id'];
@@ -74,6 +74,7 @@ function zbx_record(PDO $db,string $instance,int $client,array $e): array
     }
     if ($e['phase']==='PROBLEM') {
         $ticket=zbx_ticket($db,$client,$e);
+        $opened=$ticket;
         portal_execute($db,'UPDATE zbx_event SET ticket_id=? WHERE instance=? AND problem_id=? AND ticket_id IS NULL',
             [$ticket,$instance,$problem]);
     }
@@ -108,11 +109,12 @@ function zbx_receive(PDO $db,string $header,string $body): array
             } elseif (!($e=zbx_parse($body))) {
                 $result=[422,'invalid'];
             } else {
-                $result=zbx_record($db,$instance,$client,$e);
+                $result=zbx_record($db,$instance,$client,$e,$opened);
             }
         }
         zbx_audit($db,$instance,$result[1]);
         $db->commit();
+        if (isset($opened)) classification_opened($db,$opened,$client);
         return $result;
     } catch (Throwable $error) {
         if ($db->inTransaction()) $db->rollBack();

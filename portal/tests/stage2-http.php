@@ -69,6 +69,7 @@ $row = portal_fetch_one($pdo, 'SELECT * FROM tickets WHERE user_id=:owner AND su
 verify($row && $row['status']==='open' && $row['description']===$xss, 'ticket contents');
 $id = (int) $row['id'];
 verify($count("SELECT COUNT(*) FROM service_snapshot WHERE ticket_id=$id AND source='portal'")===1,'one snapshot');
+if (classification_enabled()) verify($count("SELECT COUNT(*) FROM classification_mock WHERE ticket_id=$id")===1,'one portal MOCK');
 $detail = 'ticket.php?id='.$row['public_id'];
 $team = 'admin/'.$detail;
 $html = request($detail, $client)[1];

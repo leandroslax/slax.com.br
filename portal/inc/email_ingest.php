@@ -401,8 +401,9 @@ function portal_ingest_email_message(PDO $pdo, array $config, $imap, int $messag
     $attachments = [];
     $pdo->beginTransaction();
     try {
-        $result = portal_apply_email($pdo, $config, $imap, $messageNumber, $header, $messageId, $senderEmail, $subject, $attachments);
+        $result = portal_apply_email($pdo, $config, $imap, $messageNumber, $header, $messageId, $senderEmail, $subject, $attachments,$opened);
         $pdo->commit();
+        if (isset($opened)) classification_opened($pdo,...$opened);
         return $result;
     } catch (Throwable $error) {
         if ($pdo->inTransaction()) {
@@ -418,7 +419,7 @@ function portal_ingest_email_message(PDO $pdo, array $config, $imap, int $messag
 }
 
 function portal_apply_email(PDO $pdo, array $config, $imap, int $messageNumber, object $header,
-    string $messageId, string $senderEmail, string $subject, array &$attachments): array
+    string $messageId, string $senderEmail, string $subject, array &$attachments, ?array &$opened=null): array
 {
     $user = portal_fetch_one(
         $pdo,
@@ -637,5 +638,6 @@ function portal_apply_email(PDO $pdo, array $config, $imap, int $messageNumber, 
         'Chamado criado automaticamente por email. Categoria: ' . $category . '. Prioridade: ' . $priority . '. Imagens anexadas: ' . count($attachments) . '.'
     );
 
+    $opened=[$ticketPk,(int)$user["id"]];
     return ['status' => 'new_ticket', 'message' => 'Chamado ' . $ticketId . ' criado a partir do email.'];
 }

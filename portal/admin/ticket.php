@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/../inc/bootstrap.php';
 
+require_once __DIR__.'/../inc/classification_review.php';
 $user = portal_require_admin();
 portal_authorize(portal_admin_route_allowed(basename(__FILE__), $_SERVER['REQUEST_METHOD'] ?? 'GET'));
 $publicId = trim((string) ($_GET['id'] ?? ''));
@@ -36,6 +37,17 @@ $assignees = portal_fetch_all(
 /* ── Ações ───────────────────────────────────────────────────────────────── */
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = (string) ($_POST['action'] ?? '');
+    if (str_starts_with($action,'mock_')) {
+        try {
+            classification_action($pdo,$user,$ticket,$_POST);
+            $pdo->commit();
+            portal_flash('success','Classificação MOCK registrada.');
+        } catch (Throwable) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            portal_flash('error','Classificação MOCK indisponível.');
+        }
+        portal_redirect('./ticket.php?id='.urlencode($publicId));
+    }
     portal_authorize(portal_ticket_can_act($user, $ticket, $action));
 
     if ($action === 'update_meta') {
@@ -595,6 +607,7 @@ portal_render_start('Chamado ' . $ticket['public_id'], [
             </div>
 
             <aside class="p-ticket-side">
+              <?php classification_panel($pdo,$user,$ticket); ?>
               <section class="p-side-card">
                 <div class="p-side-card-head">
                   <strong>Propriedades</strong>

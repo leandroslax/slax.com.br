@@ -59,6 +59,7 @@ verify(request('ticket.php?id='.$tag.'A',$client,['action'=>'approve_closure','_
 verify(request('ticket.php?id='.$tag.'A',$client,['action'=>'reopen_ticket','reopen_reason'=>'SYNTHETIC REOPEN','_csrf'=>$ct])[0]===302,'client reopens');verify($pdo->query('SELECT status FROM tickets WHERE id='.$tickets['A'])->fetchColumn()==='in_progress','ticket reopened');
 $audit=portal_fetch_one($pdo,'SELECT * FROM security_audit WHERE resource_id=:id',['id'=>$access]);verify($audit!==null&&!str_contains(json_encode($audit),$secret),'sanitized audit');
 require __DIR__.'/stage3-policy-http.php';
+if (classification_enabled()) require __DIR__.'/stage5-http.php';
 require __DIR__.'/stage2-http.php';
 echo "PASS $checks HTTP checks: A/B, six roles, detail/list/search/reports, CSRF, internal notes, private images, traversal, explicit reveal/audit and session revocation.\n";
 }finally{
@@ -67,6 +68,10 @@ foreach($kids as $id){$pdo->prepare('DELETE FROM knowledge_clients WHERE id=?')-
 if (isset($stageOwner)) {
     $files = array_merge($files, $pdo->query("SELECT a.file_name FROM ticket_attachments a JOIN tickets t ON t.id=a.ticket_id WHERE t.user_id=$stageOwner
         UNION ALL SELECT a.file_name FROM chat_message_attachments a JOIN chat_messages m ON m.id=a.message_id JOIN chat_threads c ON c.id=m.thread_id WHERE c.client_user_id=$stageOwner")->fetchAll(PDO::FETCH_COLUMN));
+}
+if (classification_enabled()) foreach ($uids as $tenant) {
+    portal_execute($pdo,'DELETE FROM classification_mock WHERE tenant=?',[$tenant]);
+    portal_execute($pdo,'DELETE FROM classification_budget WHERE tenant=?',[$tenant]);
 }
 foreach($uids as $id){$pdo->prepare('DELETE FROM users WHERE id=?')->execute([$id]);}
 foreach(array_unique($files) as $name){@unlink(portal_upload_directory().'/'.$name);}
