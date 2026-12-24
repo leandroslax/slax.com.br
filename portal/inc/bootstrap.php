@@ -16,6 +16,7 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 }
 
 require_once __DIR__ . '/helpers.php';
+require_once __DIR__ . '/requests.php';
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/chat.php';
 require_once __DIR__ . '/auth.php';
@@ -36,7 +37,7 @@ try {
     }
 } catch (Throwable $exception) {
     http_response_code(500);
-    $message = $exception->getMessage();
+    $message = 'Serviço indisponível. Tente novamente mais tarde.';
     ?>
 <!DOCTYPE html>
 <html lang="pt-BR">

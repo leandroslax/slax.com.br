@@ -65,11 +65,21 @@ $imap = @imap_open($mailbox, (string) $mailConfig['username'], (string) $mailCon
 
 if ($imap === false) {
     http_response_code(500);
-    exit("Falha ao conectar na caixa IMAP: " . imap_last_error() . "\n");
+    imap_errors();
+    echo "Falha ao conectar na caixa IMAP.\n";
+    exit(1);
 }
 
-$emails = imap_search($imap, 'UNSEEN') ?: [];
+imap_errors();
+$emails = imap_search($imap, 'UNSEEN');
+if ($emails === false && imap_errors()) {
+    http_response_code(500);
+    echo "Falha ao consultar mensagens.\n";
+    exit(1);
+}
+$emails = $emails ?: [];
 $processed = [];
+$failed = false;
 $autoClosed = portal_auto_close_due_tickets($pdo, $config['mail'] ?? []);
 
 if ($autoClosed > 0) {
@@ -82,17 +92,24 @@ foreach ($emails as $messageNumber) {
         $processed[] = sprintf('#%d %s - %s', $messageNumber, $result['status'], $result['message']);
 
         if ($mailConfig['mark_as_seen'] ?? true) {
-            imap_setflag_full($imap, (string) $messageNumber, '\\Seen');
+            if (!imap_setflag_full($imap, (string) $messageNumber, '\\Seen')) {
+                throw new RuntimeException('Falha ao marcar mensagem.');
+            }
         }
     } catch (Throwable $exception) {
-        $processed[] = sprintf('#%d error - %s', $messageNumber, $exception->getMessage());
+        $failed = true;
+        $processed[] = sprintf('#%d error - %s', $messageNumber,
+            $exception instanceof InvalidArgumentException ? 'conteúdo inválido' : 'falha de processamento');
     }
 }
 
 imap_close($imap);
+imap_errors();
+if ($failed) { http_response_code(500); }
 
 if ($processed === []) {
     exit("Nenhum email novo para processar.\n");
 }
 
 echo implode(PHP_EOL, $processed) . PHP_EOL;
+exit($failed ? 1 : 0);

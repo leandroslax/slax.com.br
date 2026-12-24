@@ -9,6 +9,7 @@ if ($user['account_type'] === 'admin') {
     portal_redirect('./admin/tickets.php');
 }
 
+$key = $_SERVER['REQUEST_METHOD'] === 'POST' ? (string) ($_POST['request_key'] ?? '') : bin2hex(random_bytes(16));
 $form = [
     'subject' => '',
     'category' => 'dba',
@@ -20,28 +21,41 @@ $form = [
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     portal_verify_csrf();
 
+    foreach (array_keys($form) as $field) {
+        portal_authorize(is_string($_POST[$field] ?? ''));
+    }
     $form['subject'] = trim((string) ($_POST['subject'] ?? ''));
-    $form['category'] = (string) ($_POST['category'] ?? 'dba');
-    $form['priority'] = (string) ($_POST['priority'] ?? 'normal');
+    $form['category'] = (string) ($_POST['category'] ?? '');
+    $form['priority'] = (string) ($_POST['priority'] ?? '');
     $form['environment'] = trim((string) ($_POST['environment'] ?? ''));
     $form['description'] = trim((string) ($_POST['description'] ?? ''));
-    portal_authorize(isset(portal_categories()[$form['category']], portal_priorities()[$form['priority']]));
+    if (!isset(portal_categories()[$form['category']], portal_priorities()[$form['priority']])) {
+        http_response_code(403);
+        exit('Selecione uma categoria e prioridade válidas.');
+    }
 
     $attachments = [];
     $createdTicketId = null;
     $createdDueAt = null;
 
-    if ($form['subject'] === '' || $form['description'] === '') {
+    if (mb_strlen($form['subject']) > 190 || mb_strlen($form['environment']) > 190 || strlen($form['description']) > 1000000) {
+        portal_flash('error', 'Limite o assunto e o ambiente a 190 caracteres e a descrição a 1 MB.');
+    } elseif ($form['subject'] === '' || $form['description'] === '') {
         portal_flash('error', 'Preencha o assunto e descreva o contexto do chamado.');
     } else {
         try {
+            portal_begin_ticket_write($pdo, $user);
+            $previous = portal_claim_request($pdo, (int) $user['id'], $key, ['create', $form]);
+            if ($previous !== null) {
+                $pdo->commit();
+                portal_flash('success', 'Este chamado já foi registrado.');
+                portal_redirect('./ticket.php?id=' . urlencode($previous));
+            }
             $attachments = portal_store_uploaded_images('images');
             $ticketId = portal_public_id();
             $sla = portal_default_sla($pdo, $form['priority']);
             $createdAt = (new DateTimeImmutable())->format('Y-m-d H:i:s');
             $dueAt = $sla !== null ? portal_due_at($createdAt, (int) $sla['resolution_hours']) : null;
-
-            $pdo->beginTransaction();
 
             portal_execute(
                 $pdo,
@@ -89,14 +103,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 portal_save_attachments($pdo, $ticketPk, $commentId, (int) $user['id'], $attachments);
             }
 
-            $pdo->commit();
+            portal_finish_request($pdo, (int) $user['id'], $key, $ticketId);
             $createdTicketId = $ticketId;
             $createdDueAt = $dueAt;
         } catch (Throwable $exception) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
+                portal_discard_uploads($attachments);
             }
-            portal_flash('error', $exception->getMessage());
+            portal_flash('error', $exception instanceof InvalidArgumentException ? $exception->getMessage() : 'Falha ao registrar. Confira seus chamados antes de reenviar.');
             $attachments = [];
         }
 
@@ -114,7 +129,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'Prioridade: ' . portal_badge_label(portal_priorities(), $form['priority']),
                 'Ambiente: ' . ($form['environment'] !== '' ? $form['environment'] : 'Não informado'),
                 'SLA previsto: ' . ($createdDueAt !== null ? portal_format_datetime($createdDueAt) : 'Não configurado'),
-                'Imagens anexadas: ' . count($attachments),
+                'Arquivos anexados: ' . count($attachments),
                 '',
                 'Assunto: ' . $form['subject'],
                 '',
@@ -154,6 +169,7 @@ portal_render_start('Abrir chamado', [
             <div class="p-ticket-main">
               <form class="p-panel" method="post" action="./new-ticket.php" enctype="multipart/form-data">
                 <?= portal_csrf_input() ?>
+                <input type="hidden" name="request_key" value="<?= portal_e($key) ?>">
 
                 <div class="p-panel-head">
                   <div>
@@ -165,7 +181,7 @@ portal_render_start('Abrir chamado', [
                 <div class="portal-form-grid">
               <label class="field field-span-2">
                 <span>Assunto</span>
-                <input type="text" name="subject" value="<?= portal_e($form['subject']) ?>" placeholder="Ex.: Lentidão crítica no SQL Server de produção" required>
+                <input type="text" maxlength="190" name="subject" value="<?= portal_e($form['subject']) ?>" placeholder="Ex.: Lentidão crítica no SQL Server de produção" required>
               </label>
 
               <label class="field">
@@ -188,7 +204,7 @@ portal_render_start('Abrir chamado', [
 
               <label class="field field-span-2">
                 <span>Ambiente / stack</span>
-                <input type="text" name="environment" value="<?= portal_e($form['environment']) ?>" placeholder="Ex.: SQL Server 2019, Airflow, AWS RDS, dbt, produção">
+                <input type="text" maxlength="190" name="environment" value="<?= portal_e($form['environment']) ?>" placeholder="Ex.: SQL Server 2019, Airflow, AWS RDS, dbt, produção">
               </label>
 
               <label class="field field-span-2">
@@ -197,9 +213,9 @@ portal_render_start('Abrir chamado', [
               </label>
 
               <label class="field field-span-2">
-                <span>Imagens do contexto</span>
-                <input type="file" name="images[]" accept=".jpg,.jpeg,.png,.webp,.gif,image/*" multiple>
-                <small class="portal-field-help">Você pode anexar até 4 imagens por chamado, com até 5 MB cada.</small>
+                <span>Imagens ou documento TXT</span>
+                <input type="file" name="images[]" accept=".jpg,.jpeg,.png,.webp,.gif,.txt" multiple>
+                <small class="portal-field-help">Você pode anexar até 4 arquivos por chamado, com até 5 MB cada.</small>
               </label>
             </div>
 

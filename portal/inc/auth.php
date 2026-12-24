@@ -189,7 +189,7 @@ function portal_valid_assignee(PDO $pdo, ?int $id): bool
         return true;
     }
     $target = portal_fetch_one($pdo,
-        "SELECT id, account_type, role FROM users WHERE id = :id AND account_type = 'admin' AND is_active = 1",
+        "SELECT id, account_type, role FROM users WHERE id = :id AND account_type = 'admin' AND is_active = 1 LOCK IN SHARE MODE",
         ['id' => $id]
     );
     return $target !== null && portal_known_identity($target);
@@ -331,12 +331,16 @@ function portal_ticket_can_act(array $user, array $ticket, string $action): bool
     if (!portal_ticket_can_access($user, $ticket)) {
         return false;
     }
+    $inactive = in_array($ticket['status'] ?? '', ['resolved', 'closed'], true) || portal_ticket_is_pending_closure($ticket);
     if ($user['account_type'] === 'admin') {
+        if ($action === 'start_timer' && $inactive) {
+            return false;
+        }
         return in_array($action, ['update_meta', 'reply', 'assign', 'start_timer', 'stop_timer', 'bulk_update'], true);
     }
     return match ($action) {
-        'reply' => true,
-        'approve_closure', 'reject_closure' => portal_ticket_is_pending_closure($ticket),
+        'reply' => !$inactive,
+        'approve_closure', 'reject_closure' => in_array($ticket['status'] ?? '', ['resolved', 'waiting_client'], true) && portal_ticket_is_pending_closure($ticket),
         'reopen_ticket', 'csat' => ($ticket['status'] ?? '') === 'closed',
         default => false,
     };

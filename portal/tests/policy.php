@@ -56,6 +56,10 @@ foreach ($matrix as $role => $mask) {
         foreach (['approve_closure','reject_closure'] as $action) {
             expect_policy(portal_ticket_can_act($actor, $ticket, $action) === ($allowed && $client), "$context $action");
         }
+        expect_policy(!portal_ticket_can_act($actor, $ticket, 'start_timer'), "$context pending timer denied");
+        if ($client) {
+            expect_policy(!portal_ticket_can_act($actor, $ticket, 'reply'), "$context explicit rejection required");
+        }
         $ticket['status'] = 'closed';
         $ticket['closure_decision'] = 'approved';
         foreach (['csat','reopen_ticket'] as $action) {

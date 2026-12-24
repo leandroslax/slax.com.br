@@ -224,8 +224,9 @@ function portal_set_ticket_tags(PDO $pdo, int $ticketId, array $tagIds): void
 {
     $tagIds = array_values(array_unique(array_filter(array_map('intval', $tagIds), fn(int $id): bool => $id > 0)));
 
+    $own = !$pdo->inTransaction();
     try {
-        $pdo->beginTransaction();
+        if ($own) { $pdo->beginTransaction(); }
         portal_execute($pdo, 'DELETE FROM ticket_tags WHERE ticket_id = :id', ['id' => $ticketId]);
 
         if ($tagIds !== []) {
@@ -239,8 +240,9 @@ function portal_set_ticket_tags(PDO $pdo, int $ticketId, array $tagIds): void
             }
         }
 
-        $pdo->commit();
-    } catch (Throwable) {
+        if ($own) { $pdo->commit(); }
+    } catch (Throwable $error) {
+        if (!$own) { throw $error; }
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
         }
@@ -275,22 +277,18 @@ function portal_log_ticket_activity(PDO $pdo, int $ticketId, ?int $userId, strin
         }
     }
 
-    try {
-        portal_execute(
-            $pdo,
-            'INSERT INTO ticket_activity (ticket_id, user_id, user_name, action, detail, created_at)
-             VALUES (:ticket_id, :user_id, :user_name, :action, :detail, NOW())',
-            [
-                'ticket_id' => $ticketId,
-                'user_id' => $userId,
-                'user_name' => $userName,
-                'action' => $action,
-                'detail' => mb_substr($detail, 0, 500),
-            ]
-        );
-    } catch (Throwable) {
-        // A trilha é complementar: nunca deve impedir uma alteração de chamado.
-    }
+    portal_execute(
+        $pdo,
+        'INSERT INTO ticket_activity (ticket_id, user_id, user_name, action, detail, created_at)
+         VALUES (:ticket_id, :user_id, :user_name, :action, :detail, NOW())',
+        [
+            'ticket_id' => $ticketId,
+            'user_id' => $userId,
+            'user_name' => $userName,
+            'action' => $action,
+            'detail' => mb_substr($detail, 0, 500),
+        ]
+    );
 }
 
 function portal_ticket_activity(PDO $pdo, int $ticketId, int $limit = 50): array

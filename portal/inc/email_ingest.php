@@ -52,7 +52,7 @@ function portal_decode_mime_header(?string $value): string
 
 function portal_extract_email_address(object $header): string
 {
-    if (!isset($header->from[0])) {
+    if (count($header->from ?? []) !== 1) {
         return '';
     }
 
@@ -75,8 +75,11 @@ function portal_decode_imap_part(string $content, int $encoding): string
 function portal_fetch_part_body($imap, int $messageNumber, string $partNumber, object $part): string
 {
     $raw = $partNumber === ''
-        ? (string) imap_body($imap, $messageNumber, FT_PEEK)
-        : (string) imap_fetchbody($imap, $messageNumber, $partNumber, FT_PEEK);
+        ? imap_body($imap, $messageNumber, FT_PEEK)
+        : imap_fetchbody($imap, $messageNumber, $partNumber, FT_PEEK);
+    if ($raw === false) {
+        throw new RuntimeException('Parte MIME indisponível.');
+    }
 
     return portal_decode_imap_part($raw, (int) ($part->encoding ?? 0));
 }
@@ -86,6 +89,9 @@ function portal_extract_body_from_structure($imap, int $messageNumber, object $s
     $plain = '';
     $html = '';
 
+    if (strtoupper($structure->disposition ?? '') === 'ATTACHMENT') {
+        return ['plain' => '', 'html' => ''];
+    }
     if ((int) ($structure->type ?? 0) === 0) {
         $content = portal_fetch_part_body($imap, $messageNumber, $partNumber, $structure);
         $subtype = strtoupper((string) ($structure->subtype ?? 'PLAIN'));
@@ -123,7 +129,7 @@ function portal_extract_email_body($imap, int $messageNumber): string
     $structure = imap_fetchstructure($imap, $messageNumber);
 
     if (!$structure) {
-        return trim((string) imap_body($imap, $messageNumber, FT_PEEK));
+        throw new RuntimeException('Estrutura MIME indisponível.');
     }
 
     $parts = portal_extract_body_from_structure($imap, $messageNumber, $structure);
@@ -138,6 +144,8 @@ function portal_extract_email_body($imap, int $messageNumber): string
         return '';
     }
 
+    $html = preg_replace('~<(script|style)\b[^>]*>.*?</\1\s*>~is', ' ', $html) ?? '';
+    $html = preg_replace('~<(?:br|/p|/div)\b[^>]*>~i', PHP_EOL, $html) ?? '';
     $text = trim(html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
     return preg_replace('/\R{3,}/', PHP_EOL . PHP_EOL, $text) ?? $text;
 }
@@ -246,30 +254,16 @@ function portal_detect_ticket_id_from_subject(string $subject): ?string
     return null;
 }
 
-function portal_extract_email_attachments($imap, int $messageNumber): array
+function portal_extract_email_attachments($imap, int $messageNumber, array &$attachments): void
 {
     $structure = imap_fetchstructure($imap, $messageNumber);
 
-    if (!$structure || empty($structure->parts) || !is_array($structure->parts)) {
-        return [];
+    if (!$structure) {
+        throw new RuntimeException('Estrutura MIME indisponível.');
     }
-
-    $uploadDir = portal_upload_directory();
-    if (!is_dir($uploadDir) && !mkdir($uploadDir, 0775, true) && !is_dir($uploadDir)) {
-        throw new RuntimeException('Não foi possível preparar a pasta de uploads do portal.');
-    }
-
     $allowed = portal_allowed_image_mimes();
-    $attachments = [];
-
-    $walker = function ($part, string $partNumber) use (&$walker, $imap, $messageNumber, $allowed, $uploadDir, &$attachments): void {
-        $isAttachment = false;
+    $walker = function ($part, string $partNumber) use (&$walker, $imap, $messageNumber, $allowed, &$attachments): void {
         $fileName = '';
-
-        if (!empty($part->ifdisposition)) {
-            $disposition = strtoupper((string) $part->disposition);
-            $isAttachment = in_array($disposition, ['ATTACHMENT', 'INLINE'], true);
-        }
 
         if (!empty($part->ifparameters)) {
             foreach ($part->parameters as $parameter) {
@@ -303,26 +297,15 @@ function portal_extract_email_attachments($imap, int $messageNumber): array
             $mime = 'image/jpeg';
         }
 
-        if ($isAttachment && $fileName !== '' && isset($allowed[$mime])) {
-            $raw = (string) imap_fetchbody($imap, $messageNumber, $partNumber, FT_PEEK);
-            $binary = portal_decode_imap_part($raw, (int) ($part->encoding ?? 0));
-
-            if ($binary !== '') {
-                $safeBase = preg_replace('/[^a-zA-Z0-9_-]+/', '-', pathinfo($fileName, PATHINFO_FILENAME)) ?: 'email-image';
-                $extension = $allowed[$mime];
-                $storedName = strtolower(date('YmdHis') . '-' . bin2hex(random_bytes(5)) . '-' . $safeBase . '.' . $extension);
-                $destination = $uploadDir . '/' . $storedName;
-
-                file_put_contents($destination, $binary);
-
-                $attachments[] = [
-                    'original_name' => $fileName,
-                    'file_name' => $storedName,
-                    'file_path' => 'uploads/tickets/' . $storedName,
-                    'mime_type' => $mime,
-                    'file_size' => filesize($destination) ?: strlen($binary),
-                ];
+        if (isset($allowed[$mime])) {
+            if (count($attachments) >= 4 || ($part->bytes ?? 0) > 7500000) {
+                throw new InvalidArgumentException('Limite de imagens excedido.');
             }
+            $binary = portal_fetch_part_body($imap, $messageNumber, $partNumber, $part);
+            $name = $fileName !== '' ? $fileName : 'inline.' . $allowed[$mime];
+            $attachments[] = portal_store_attachment($binary, $name, $mime);
+        } elseif ((int) ($part->type ?? 0) === 5) {
+            throw new InvalidArgumentException('Formato de imagem inválido.');
         }
 
         if (!empty($part->parts) && is_array($part->parts)) {
@@ -333,11 +316,14 @@ function portal_extract_email_attachments($imap, int $messageNumber): array
         }
     };
 
+    if (empty($structure->parts)) {
+        $walker($structure, '');
+        return;
+    }
     foreach ($structure->parts as $index => $part) {
         $walker($part, (string) ($index + 1));
     }
 
-    return $attachments;
 }
 
 function portal_email_log_exists(PDO $pdo, string $messageId): bool
@@ -373,7 +359,7 @@ function portal_log_email_ingest(
         [
             'message_id' => $messageId,
             'sender_email' => $senderEmail,
-            'email_subject' => $subject,
+            'email_subject' => mb_substr($subject, 0, 255),
             'action_type' => $actionType,
             'ticket_id' => $ticketId,
             'comment_id' => $commentId,
@@ -388,26 +374,62 @@ function portal_ingest_email_message(PDO $pdo, array $config, $imap, int $messag
     $overviewList = imap_fetch_overview($imap, (string) $messageNumber, 0);
     $overview = is_array($overviewList) && isset($overviewList[0]) ? $overviewList[0] : null;
     $header = imap_headerinfo($imap, $messageNumber);
+    // c-client may omit In-Reply-To from headerinfo; read and unfold the RFC822 header.
+    $rawHeader = imap_fetchheader($imap, $messageNumber);
+    if (!is_string($rawHeader) || strlen($rawHeader) > 65536) {
+        throw new InvalidArgumentException('Cabeçalho indisponível ou excessivo.');
+    }
+    $unfolded = preg_replace('/\r?\n[ \t]+/', ' ', $rawHeader);
+    preg_match_all('/^In-Reply-To:[ \t]*([^\r\n]*)/mi', $unfolded, $parents);
+    if (count($parents[1]) > 1) { throw new InvalidArgumentException('Referência ambígua.'); }
+    if ($header && isset($parents[1][0])) { $header->in_reply_to = trim($parents[1][0]); }
+
 
     if (!$overview || !$header) {
-        return ['status' => 'ignored', 'message' => 'Mensagem sem cabeçalho utilizável.'];
+        throw new RuntimeException('Cabeçalho indisponível.');
     }
 
     $messageId = trim((string) ($overview->message_id ?? ''));
     $senderEmail = portal_extract_email_address($header);
     $subject = portal_decode_mime_header((string) ($overview->subject ?? 'Sem assunto'));
-    $body = portal_strip_email_reply_noise(trim(portal_extract_email_body($imap, $messageNumber)));
-
-    if ($messageId !== '' && portal_email_log_exists($pdo, $messageId)) {
+    if ($messageId === '' || strlen($messageId) > 255 || strlen($senderEmail) > 190 || !filter_var($senderEmail, FILTER_VALIDATE_EMAIL)) {
+        throw new InvalidArgumentException('Identificação inválida.');
+    }
+    if (portal_email_log_exists($pdo, $messageId)) {
         return ['status' => 'skipped', 'message' => 'Email já processado anteriormente.'];
     }
+    $attachments = [];
+    $pdo->beginTransaction();
+    try {
+        $result = portal_apply_email($pdo, $config, $imap, $messageNumber, $header, $messageId, $senderEmail, $subject, $attachments);
+        $pdo->commit();
+        return $result;
+    } catch (Throwable $error) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+            portal_discard_uploads($attachments);
+        }
+        // O índice único de Message-ID decide a corrida inclusive entre remetentes distintos.
+        if ($error instanceof PDOException && ($error->errorInfo[1] ?? 0) == 1062 && portal_email_log_exists($pdo, $messageId)) {
+            return ['status' => 'skipped', 'message' => 'Email já processado anteriormente.'];
+        }
+        throw $error;
+    }
+}
 
+function portal_apply_email(PDO $pdo, array $config, $imap, int $messageNumber, object $header,
+    string $messageId, string $senderEmail, string $subject, array &$attachments): array
+{
     $user = portal_fetch_one(
         $pdo,
-        'SELECT * FROM users WHERE email = :email AND is_active = 1 LIMIT 1',
+        'SELECT * FROM users WHERE email = :email LIMIT 1 FOR UPDATE',
         ['email' => $senderEmail]
     );
 
+    if ($user && (!$user['is_active'] || $user['account_type'] !== 'client' || strtolower($user['email']) !== $senderEmail)) {
+        portal_log_email_ingest($pdo, $messageId, $senderEmail, $subject, 'ignored', null, null, null, 'Remetente não autorizado.');
+        return ['status' => 'ignored', 'message' => 'Remetente não autorizado.'];
+    }
     if ($user === null) {
         if (!($config['create_unknown_clients'] ?? false)) {
             portal_log_email_ingest($pdo, $messageId, $senderEmail, $subject, 'ignored', null, null, null, 'Remetente sem cadastro no portal.');
@@ -436,9 +458,28 @@ function portal_ingest_email_message(PDO $pdo, array $config, $imap, int $messag
         );
     }
 
-    $attachments = portal_extract_email_attachments($imap, $messageNumber);
+    if (portal_email_log_exists($pdo, $messageId)) {
+        return ['status' => 'skipped', 'message' => 'Email já processado anteriormente.'];
+    }
+    $body = portal_strip_email_reply_noise(trim(portal_extract_email_body($imap, $messageNumber)));
 
     $existingPublicId = portal_detect_ticket_id_from_subject($subject);
+    $parentId = trim((string) ($header->in_reply_to ?? ''));
+    if (preg_match('/<[^<>]+>/', $parentId, $match)) {
+        $parentId = $match[0];
+    }
+    if ($parentId !== '') {
+        $parent = portal_fetch_one($pdo, 'SELECT t.public_id, t.user_id FROM ticket_email_messages e
+            JOIN tickets t ON t.id=e.ticket_id WHERE e.message_id=:parent', ['parent' => $parentId]);
+        if ($parent !== null) {
+            if ((int) $parent['user_id'] !== (int) $user['id']
+                || ($existingPublicId !== null && $existingPublicId !== $parent['public_id'])) {
+                portal_log_email_ingest($pdo, $messageId, $senderEmail, $subject, 'ignored', null, null, null, 'Referência conflitante.');
+                return ['status' => 'ignored', 'message' => 'Referência conflitante.'];
+            }
+            $existingPublicId = $parent['public_id'];
+        }
+    }
     $priority = portal_guess_priority_from_email($subject, $body, (string) ($config['default_priority'] ?? 'normal'));
     $category = portal_guess_category_from_email($subject, $body, (string) ($config['default_category'] ?? 'other'));
     $environment = portal_guess_environment_from_email($subject, $body);
@@ -446,82 +487,92 @@ function portal_ingest_email_message(PDO $pdo, array $config, $imap, int $messag
     if ($existingPublicId !== null) {
         $ticket = portal_fetch_one(
             $pdo,
-            'SELECT * FROM tickets WHERE public_id = :public_id AND user_id = :user_id LIMIT 1',
+            'SELECT * FROM tickets WHERE public_id = :public_id AND user_id = :user_id LIMIT 1 FOR UPDATE',
             [
                 'public_id' => $existingPublicId,
                 'user_id' => (int) $user['id'],
             ]
         );
 
-        if ($ticket !== null) {
-            // Determinar novo status com base no status atual
-            $currentStatus = (string) $ticket['status'];
-            $newStatus = match ($currentStatus) {
-                'closed'   => 'open',           // fechado → reabre automaticamente
-                'resolved' => 'open',           // resolvido → reabre
-                default    => $currentStatus,   // demais status não mudam
-            };
-            $isReopening = $newStatus !== $currentStatus;
+        if ($ticket === null) {
+            portal_log_email_ingest($pdo, $messageId, $senderEmail, $subject, 'ignored', null, null, null, 'Referência indisponível.');
+            return ['status' => 'ignored', 'message' => 'Referência indisponível.'];
+        }
+        portal_extract_email_attachments($imap, $messageNumber, $attachments);
+        // Determinar novo status com base no status atual
+        $currentStatus = (string) $ticket['status'];
+        if (in_array($currentStatus, ['resolved', 'closed'], true) && $body === '') {
+            throw new InvalidArgumentException('Informe o motivo da reabertura.');
+        }
+        $newStatus = match ($currentStatus) {
+            'closed'   => 'open',           // fechado → reabre automaticamente
+            'resolved' => 'open',           // resolvido → reabre
+            default    => $currentStatus,   // demais status não mudam
+        };
+        $isReopening = $newStatus !== $currentStatus;
 
-            // Adicionar a mensagem do cliente
+        // Adicionar a mensagem do cliente
+        portal_execute(
+            $pdo,
+            'INSERT INTO ticket_comments
+            (ticket_id, user_id, author_name, author_role, body, is_internal, created_at)
+            VALUES
+            (:ticket_id, :user_id, :author_name, "client", :body, 0, NOW())',
+            [
+                'ticket_id' => (int) $ticket['id'],
+                'user_id' => (int) $user['id'],
+                'author_name' => $user['full_name'],
+                'body' => $body !== '' ? $body : 'Atualização recebida por email.',
+            ]
+        );
+
+        $commentId = (int) $pdo->lastInsertId();
+
+        if ($attachments !== []) {
+            portal_save_attachments($pdo, (int) $ticket['id'], $commentId, (int) $user['id'], $attachments);
+        }
+
+        // Atualizar status do chamado
+        portal_execute(
+            $pdo,
+            $isReopening
+                ? 'UPDATE tickets SET status=:status, closure_requested_at=NULL, closure_due_at=NULL,
+                    closure_decision="rejected", closed_at=NULL, updated_at=NOW() WHERE id=:id'
+                : 'UPDATE tickets SET status=:status, updated_at=NOW() WHERE id=:id',
+            ['status' => $newStatus, 'id' => (int) $ticket['id']]
+        );
+
+        // Se reabriu, adicionar nota interna automática
+        if ($isReopening) {
             portal_execute(
                 $pdo,
                 'INSERT INTO ticket_comments
                 (ticket_id, user_id, author_name, author_role, body, is_internal, created_at)
                 VALUES
-                (:ticket_id, :user_id, :author_name, "client", :body, 0, NOW())',
+                (:ticket_id, NULL, "Sistema", "system", :body, 1, NOW())',
                 [
                     'ticket_id' => (int) $ticket['id'],
-                    'user_id' => (int) $user['id'],
-                    'author_name' => $user['full_name'],
-                    'body' => $body !== '' ? $body : 'Atualização recebida por email.',
+                    'body' => 'Chamado reaberto automaticamente: o cliente enviou uma resposta por email. Para registrar novas horas, o atendente deve iniciar o timer manualmente.',
                 ]
             );
-
-            $commentId = (int) $pdo->lastInsertId();
-
-            if ($attachments !== []) {
-                portal_save_attachments($pdo, (int) $ticket['id'], $commentId, (int) $user['id'], $attachments);
-            }
-
-            // Atualizar status do chamado
-            portal_execute(
-                $pdo,
-                'UPDATE tickets SET status = :status, updated_at = NOW() WHERE id = :id',
-                ['status' => $newStatus, 'id' => (int) $ticket['id']]
-            );
-
-            // Se reabriu, adicionar nota interna automática
-            if ($isReopening) {
-                portal_execute(
-                    $pdo,
-                    'INSERT INTO ticket_comments
-                    (ticket_id, user_id, author_name, author_role, body, is_internal, created_at)
-                    VALUES
-                    (:ticket_id, NULL, "Sistema", "system", :body, 1, NOW())',
-                    [
-                        'ticket_id' => (int) $ticket['id'],
-                        'body' => 'Chamado reaberto automaticamente: o cliente enviou uma resposta por email. Para registrar novas horas, o atendente deve iniciar o timer manualmente.',
-                    ]
-                );
-            }
-
-            portal_log_email_ingest(
-                $pdo,
-                $messageId,
-                $senderEmail,
-                $subject,
-                'comment',
-                (int) $ticket['id'],
-                $commentId,
-                (int) $user['id'],
-                'Atualização vinculada a chamado existente.' . ($isReopening ? ' Chamado reaberto automaticamente.' : '') . ' Imagens anexadas: ' . count($attachments) . '.'
-            );
-
-            return ['status' => 'comment', 'message' => 'Atualização adicionada ao chamado ' . $ticket['public_id'] . ($isReopening ? ' — chamado reaberto.' : '.') ];
         }
+
+        portal_log_email_ingest(
+            $pdo,
+            $messageId,
+            $senderEmail,
+            $subject,
+            'comment',
+            (int) $ticket['id'],
+            $commentId,
+            (int) $user['id'],
+            'Atualização vinculada a chamado existente.' . ($isReopening ? ' Chamado reaberto automaticamente.' : '') . ' Imagens anexadas: ' . count($attachments) . '.'
+        );
+
+        return ['status' => 'comment', 'message' => 'Atualização adicionada ao chamado ' . $ticket['public_id'] . ($isReopening ? ' — chamado reaberto.' : '.') ];
     }
 
+    portal_extract_email_attachments($imap, $messageNumber, $attachments);
     $ticketId = portal_public_id();
     $sla = portal_default_sla($pdo, $priority);
     $createdAt = (new DateTimeImmutable())->format('Y-m-d H:i:s');
@@ -536,7 +587,7 @@ function portal_ingest_email_message(PDO $pdo, array $config, $imap, int $messag
         [
             'public_id' => $ticketId,
             'user_id' => (int) $user['id'],
-            'subject' => $subject !== '' ? $subject : 'Chamado aberto por email',
+            'subject' => $subject !== '' ? mb_substr($subject, 0, 190) : 'Chamado aberto por email',
             'category' => $category,
             'priority' => $priority,
             'environment' => $environment,

@@ -206,83 +206,85 @@
         : `ticket_id=${encodeURIComponent(ticketId)}`;
     }
 
+    let acknowledged = 0;
+    let requestKey;
+    const feedback = document.createElement("output");
+    feedback.setAttribute("aria-live", "polite");
+    form.append(feedback);
+    const files = form.querySelector('input[name="images[]"]');
+    form.addEventListener("input", () => { requestKey = null; });
+
+    async function post(action, fields) {
+      fields.set("_csrf", csrfInput.value);
+      fields.set("action", action);
+      fields.set(threadId ? "thread_id" : "ticket_id", threadId || ticketId);
+      const response = await fetch(apiUrl, {method: "POST", body: fields, credentials: "same-origin"});
+      if (response.status === 409) throw new Error("Conteúdo alterado. Recarregue a conversa.");
+      const result = await response.json();
+      if (!response.ok || !result.ok) throw new Error(result.message || "Verifique a sessão.");
+      return result;
+    }
+
     async function poll() {
       try {
         const response = await fetch(`${apiUrl}?action=messages&${buildIdentifier()}&after_id=${lastMessageId(feed)}`, {
-          credentials: "same-origin",
-          headers: {
-            Accept: "application/json",
-          },
+          credentials: "same-origin", cache: "no-store"
         });
-        if (!response.ok) return;
         const payload = await response.json();
-        if (!payload.ok || !Array.isArray(payload.messages)) return;
-
-        let shouldBeep = false;
-        payload.messages.forEach((message) => {
-          const appended = appendMessage(feed, message);
-          if (appended && !message.is_self) {
-            shouldBeep = true;
-          }
-        });
-
-        if (shouldBeep) {
-          beep();
+        if (!response.ok || !payload.ok) throw new Error();
+        let notify = false;
+        // Both polling and send acknowledgments fetch the entire suffix in ID order.
+        for (const message of payload.messages) {
+          if (appendMessage(feed, message) && !message.is_self) notify = true;
         }
-      } catch (_) {
-        // keep polling quietly
+        if (notify) beep();
+        const last = lastMessageId(feed);
+        if (last > acknowledged && !document.hidden && feed.getClientRects().length &&
+            !feed.closest('[aria-hidden="true"], details:not([open])')) {
+          const data = new FormData();
+          data.set("message_id", last);
+          await post("read", data);
+          acknowledged = Math.max(last, acknowledged);
+        }
+        if (feedback.value === "Conversa desconectada.") feedback.value = "";
+      } catch {
+        if (!requestKey) feedback.value = "Conversa desconectada.";
       }
     }
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const message = textarea.value.trim();
-      if (!message) return;
-
+      if (submitButton.disabled) return;
+      if (!textarea.value.trim() && !files?.files.length) {
+        feedback.value = "Escreva uma mensagem ou anexe um arquivo.";
+        return;
+      }
       unlockAudio();
-      submitButton.disabled = true;
-
+      const data = new FormData(form);
+      submitButton.disabled = textarea.readOnly = true;
+      if (files) files.disabled = true;
+      feedback.value = "Enviando…";
       try {
-        const formData = new FormData();
-        formData.append("_csrf", csrfInput.value);
-        formData.append("action", "send");
-        if (threadId) formData.append("thread_id", threadId);
-        if (ticketId) formData.append("ticket_id", ticketId);
-        formData.append("message", message);
-        const imageInput = form.querySelector('input[name="images[]"]');
-        if (imageInput && imageInput.files) {
-          Array.from(imageInput.files).forEach((file) => formData.append("images[]", file));
-        }
-
-        const response = await fetch(apiUrl, {
-          method: "POST",
-          credentials: "same-origin",
-          body: formData,
-          headers: {
-            Accept: "application/json",
-          },
-        });
-
-        const payload = await response.json();
-        if (!response.ok || !payload.ok) {
-          alert(payload.message || "Não foi possível enviar a mensagem agora.");
-          return;
-        }
-
+        requestKey ||= Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, "0")).join("");
+        data.set("request_key", requestKey);
+        await post("send", data);
+        requestKey = null;
         textarea.value = "";
-        if (imageInput) {
-          imageInput.value = "";
-        }
-        payload.messages.forEach((messageItem) => appendMessage(feed, messageItem));
-      } catch (_) {
-        alert("Não foi possível enviar a mensagem agora.");
+        if (files) files.value = "";
+        feedback.value = "Enviado.";
+        await poll();
+      } catch (error) {
+        feedback.value = error instanceof SyntaxError || error instanceof TypeError
+          ? "Envio não confirmado. Tente novamente." : error.message;
       } finally {
-        submitButton.disabled = false;
+        submitButton.disabled = textarea.readOnly = false;
+        if (files) files.disabled = false;
         textarea.focus();
       }
     });
 
     feed.scrollTop = feed.scrollHeight;
+    poll();
     window.setInterval(poll, 5000);
   });
 })();

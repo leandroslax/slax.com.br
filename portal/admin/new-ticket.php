@@ -24,6 +24,7 @@ $slas = portal_fetch_all(
     'SELECT id, name, priority, response_hours, resolution_hours FROM sla_policies WHERE is_active = 1 ORDER BY resolution_hours ASC'
 );
 
+$key = $_SERVER['REQUEST_METHOD'] === 'POST' ? (string) ($_POST['request_key'] ?? '') : bin2hex(random_bytes(16));
 $form = [
     'client_id' => (string) ($_GET['client_id'] ?? ''),
     'subject' => '',
@@ -49,9 +50,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $form['assigned_to'] = trim((string) ($_POST['assigned_to'] ?? ''));
     $form['sla_policy_id'] = trim((string) ($_POST['sla_policy_id'] ?? ''));
 
+    portal_begin_ticket_write($pdo, $user);
     $client = portal_fetch_one(
         $pdo,
-        "SELECT id, company_name, full_name, email FROM users WHERE id = :id AND account_type = 'client' AND is_active = 1 LIMIT 1",
+        "SELECT id, company_name, full_name, email FROM users WHERE id = :id AND account_type = 'client' AND is_active = 1 LIMIT 1 FOR UPDATE",
         ['id' => (int) $form['client_id']]
     );
 
@@ -64,6 +66,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (!isset(portal_priorities()[$form['priority']])) {
         portal_flash('error', 'Prioridade inválida.');
     } else {
+        $previous = portal_claim_request($pdo, (int) $user['id'], $key, ['admin_create', $form]);
+        if ($previous !== null) {
+            $pdo->commit();
+            portal_redirect('./ticket.php?id=' . urlencode($previous));
+        }
         $sla = null;
         if ($form['sla_policy_id'] !== '') {
             $sla = portal_fetch_one($pdo, 'SELECT * FROM sla_policies WHERE id = :id AND is_active = 1 LIMIT 1', ['id' => (int) $form['sla_policy_id']]);
@@ -111,6 +118,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $ticketId = (int) $pdo->lastInsertId();
         portal_log_ticket_activity($pdo, $ticketId, (int) $user['id'], 'created', 'Chamado aberto pelo time de atendimento.');
 
+        portal_finish_request($pdo, (int) $user['id'], $key, $publicId);
         try {
             portal_send_mail(
                 $config['mail'],
@@ -136,6 +144,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         portal_flash('success', 'Chamado ' . $publicId . ' aberto com sucesso.');
         portal_redirect('./ticket.php?id=' . urlencode($publicId));
     }
+    $pdo->rollBack();
 }
 
 portal_render_start('Abrir chamado', [
@@ -161,6 +170,7 @@ portal_render_start('Abrir chamado', [
 
           <form class="p-ticket-layout" method="post" action="./new-ticket.php" style="grid-template-columns:minmax(0,1fr) 330px">
             <?= portal_csrf_input() ?>
+            <input type="hidden" name="request_key" value="<?= portal_e($key) ?>">
 
             <div class="p-ticket-main">
               <section class="p-panel">

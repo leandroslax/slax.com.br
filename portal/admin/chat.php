@@ -28,7 +28,6 @@ if (!$chatMigrationPending) {
     }
 
     if ($selectedThread !== null) {
-        portal_chat_mark_read($pdo, (int) $selectedThread['id'], 'admin');
         $attachmentsByMessage = [];
         try {
             $attachmentsByMessage = portal_chat_attachments_by_message($pdo, (int) $selectedThread['id']);
@@ -132,6 +131,9 @@ portal_render_start('Chat com clientes', [
                         <span><?= $message['sender_role'] === 'admin' ? 'Slax' : 'Cliente' ?> · <?= portal_e($message['created_label']) ?></span>
                       </header>
                       <p><?= nl2br(portal_e($message['body'])) ?></p>
+                        <?php foreach ($message['attachments'] as $file): ?>
+                          <a href="<?= portal_e($file['url']) ?>"><?= portal_e($file['original_name']) ?></a>
+                        <?php endforeach; ?>
                     </article>
                   <?php endforeach; ?>
                 </div>
@@ -144,8 +146,8 @@ portal_render_start('Chat com clientes', [
                     <textarea name="message" rows="4" placeholder="Escreva aqui sua mensagem para o cliente."></textarea>
                   </label>
                   <label class="field field-span-2">
-                    <span>Imagens</span>
-                    <input type="file" name="images[]" accept=".jpg,.jpeg,.png,.webp,.gif,image/*" multiple>
+                    <span>Imagens ou TXT</span>
+                    <input type="file" name="images[]" accept=".jpg,.jpeg,.png,.webp,.gif,.txt" multiple>
                     <small class="portal-field-help">Envie prints e evidências no próprio chat.</small>
                   </label>
                   <div class="portal-form-actions">

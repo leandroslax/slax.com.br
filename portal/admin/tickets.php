@@ -65,11 +65,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'bulk_
             $idPlaceholders[] = ':bulk_id' . $index;
             $idParams['bulk_id' . $index] = $id;
         }
+        portal_begin_ticket_write($pdo, $user);
         $rows = portal_fetch_all(
             $pdo,
             "SELECT t.id, t.public_id, t.status, t.priority, t.category, t.closure_decision, t.assigned_to
              FROM tickets t
-             WHERE t.id IN (" . implode(', ', $idPlaceholders) . ")" . $scopeSql,
+             WHERE t.id IN (" . implode(', ', $idPlaceholders) . ")" . $scopeSql . " ORDER BY t.id FOR UPDATE",
             array_merge($idParams, $scopeParams)
         );
 
@@ -115,13 +116,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'bulk_
             $changes[] = 'updated_at = NOW()';
             $statement = $pdo->prepare('UPDATE tickets t SET ' . implode(', ', $changes) . ' WHERE id = :id' . $scopeSql);
             $statement->execute($params + $scopeParams);
-            if ($statement->rowCount() !== 1) {
-                continue;
-            }
+            portal_authorize($statement->rowCount() === 1);
             portal_log_ticket_activity($pdo, (int) $row['id'], (int) $user['id'], 'bulk_update', 'Ação em massa — ' . implode('; ', $details));
             $updated++;
         }
 
+        $pdo->commit();
         portal_flash($updated > 0 ? 'success' : 'info', $updated > 0
             ? $updated . ' chamado(s) atualizado(s) com sucesso.'
             : 'Nenhuma alteração foi necessária nos chamados selecionados.');

@@ -418,7 +418,7 @@ function portal_render_end(bool $appShell = false): void
     </main>
 <?php endif; ?>
 
-    <script src="<?= portal_e($portalRoot) ?>/portal.js?v=20261112"></script>
+    <script src="<?= portal_e($portalRoot) ?>/portal.js?v=20261224"></script>
     <script src="<?= portal_e($portalRoot) ?>/portal-v2.js?v=20261112"></script>
   </body>
 </html>

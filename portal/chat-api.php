@@ -9,11 +9,23 @@ $user = portal_require_login();
 $method = $_SERVER['REQUEST_METHOD'];
 $request = $method === 'POST' ? $_POST : $_GET;
 $action = (string) ($request['action'] ?? 'messages');
-if ($method === 'POST' && $action === 'send') {
+if ($method === 'POST' && in_array($action, ['send', 'read'], true)) {
     portal_verify_csrf();
 } elseif ($method !== 'GET' || $action !== 'messages') {
     http_response_code(405);
     exit(json_encode(['ok' => false]));
+}
+
+header('Cache-Control: private, no-store');
+if ($method === 'POST') {
+    portal_begin_ticket_write($pdo, $user);
+    // Serializa envios antes de abrir o snapshot de leitura da conversa.
+    $admin = $user['account_type'] === 'admin';
+    $locked = portal_fetch_one($pdo, $admin
+        ? 'SELECT t.* FROM tickets t JOIN chat_threads ct ON t.id=ct.ticket_id AND t.user_id=ct.client_user_id WHERE ct.id=:id FOR UPDATE'
+        : 'SELECT * FROM tickets WHERE id=:id FOR UPDATE',
+        ['id' => (int) ($request[$admin ? 'thread_id' : 'ticket_id'] ?? 0)]);
+    portal_authorize($locked !== null && portal_ticket_can_access($user, $locked));
 }
 
 // ── Resolução da thread ───────────────────────────────────────────────────────
@@ -64,83 +76,48 @@ if ($thread === null || !portal_chat_can_access($user, $thread)) {
 
 $threadId = (int) $thread['id'];
 
-// ── Busca mensagens ───────────────────────────────────────────────────────────
+if ($action === 'read') {
+    portal_chat_mark_read($pdo, $threadId, $user['account_type'], (int) ($_POST['message_id'] ?? 0));
+    $pdo->commit();
+    exit(json_encode(['ok' => true]));
+}
+
 if ($action === 'messages') {
-    $afterId = (int) ($_GET['after_id'] ?? 0);
-    $messageRows = portal_chat_messages($pdo, $threadId, $afterId);
-    $attachmentsByMessage = [];
-    try {
-        $attachmentsByMessage = portal_chat_attachments_by_message($pdo, $threadId);
-    } catch (Throwable) {
-        $attachmentsByMessage = [];
-    }
-    $messages = array_map(
-        static fn(array $message): array => portal_chat_format_message(
-            $message,
-            (int) $user['id'],
-            $attachmentsByMessage[(int) $message['id']] ?? []
-        ),
-        $messageRows
-    );
-    portal_chat_mark_read($pdo, $threadId, (string) $user['account_type']);
-
-    echo json_encode([
-        'ok' => true,
-        'thread' => [
-            'id' => $threadId,
-            'status' => $thread['status'],
-            'last_read_admin_at' => $thread['last_read_admin_at'] ?? null,
-            'last_read_client_at' => $thread['last_read_client_at'] ?? null,
-        ],
-        'messages' => $messages,
-    ], JSON_UNESCAPED_UNICODE);
-    exit;
+    $rows = portal_chat_messages($pdo, $threadId, (int) ($_GET['after_id'] ?? 0));
+    $files = $rows ? portal_chat_attachments_by_message($pdo, $threadId) : [];
+    $messages = array_map(static fn(array $row): array => portal_chat_format_message(
+        $row, (int) $user['id'], $files[(int) $row['id']] ?? []
+    ), $rows);
+    exit(json_encode(['ok' => true, 'thread' => array_intersect_key($thread,
+        array_flip(['id', 'status', 'last_read_admin_at', 'last_read_client_at'])),
+        'messages' => $messages], JSON_INVALID_UTF8_SUBSTITUTE));
 }
 
-// ── Envia mensagem ────────────────────────────────────────────────────────────
-if ($action === 'send') {
+$attachments = [];
+try {
     $message = trim((string) ($_POST['message'] ?? ''));
-    $attachments = [];
-
-    try {
-        $attachments = portal_store_uploaded_images('images', 4, 5_242_880);
-    } catch (Throwable $exception) {
-        http_response_code(422);
-        echo json_encode(['ok' => false, 'message' => $exception->getMessage()], JSON_UNESCAPED_UNICODE);
-        exit;
+    $key = (string) ($_POST['request_key'] ?? '');
+    $actor = (int) $user['id'];
+    $previous = portal_claim_request($pdo, $actor, $key, ['chat', $threadId, $message]);
+    if ($previous === null) {
+        $attachments = portal_store_uploaded_images();
+        if ($message === '' && !$attachments) {
+            throw new InvalidArgumentException('Escreva uma mensagem ou envie um arquivo.');
+        }
+        $id = portal_chat_send_message($pdo, $threadId, $user, $message !== '' ? $message : 'Arquivo anexado.');
+        portal_chat_save_attachments($pdo, $id, $actor, $attachments);
+        portal_finish_request($pdo, $actor, $key, (string) $id);
+    } else {
+        $id = (int) $previous;
+        $pdo->commit();
     }
-
-    try {
-        if ($message === '' && $attachments === []) {
-            throw new RuntimeException('Escreva uma mensagem ou envie pelo menos uma imagem.');
-        }
-        $messageId = portal_chat_send_message($pdo, $threadId, $user, $message);
-        if ($attachments !== []) {
-            portal_chat_save_attachments($pdo, $messageId, (int) $user['id'], $attachments);
-        }
-        $attachmentMap = [];
-        try {
-            $attachmentMap = portal_chat_attachments_by_message($pdo, $threadId);
-        } catch (Throwable) {
-            $attachmentMap = [];
-        }
-        $payload = array_map(
-            static fn(array $item): array => portal_chat_format_message(
-                $item,
-                (int) $user['id'],
-                $attachmentMap[(int) $item['id']] ?? []
-            ),
-            portal_chat_messages($pdo, $threadId, $messageId - 1)
-        );
-        portal_chat_mark_read($pdo, $threadId, (string) $user['account_type']);
-
-        echo json_encode(['ok' => true, 'messages' => $payload], JSON_UNESCAPED_UNICODE);
-    } catch (Throwable $exception) {
-        http_response_code(422);
-        echo json_encode(['ok' => false, 'message' => $exception->getMessage()], JSON_UNESCAPED_UNICODE);
+    echo json_encode(['ok' => true, 'message_id' => $id]);
+} catch (Throwable $error) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+        portal_discard_uploads($attachments);
     }
-    exit;
+    $invalid = $error instanceof InvalidArgumentException;
+    http_response_code($invalid ? 422 : 503);
+    echo json_encode(['ok' => false, 'message' => $invalid ? $error->getMessage() : 'Falha no envio. Tente novamente.']);
 }
-
-http_response_code(400);
-echo json_encode(['ok' => false, 'message' => 'Ação inválida.'], JSON_UNESCAPED_UNICODE);

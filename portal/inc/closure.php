@@ -216,30 +216,37 @@ function portal_auto_close_due_tickets(PDO $pdo, array $mailConfig = []): int
            AND t.closure_due_at <= NOW()'
     );
 
+    $closed = 0;
     foreach ($tickets as $ticket) {
-        portal_execute(
-            $pdo,
-            'UPDATE tickets
-             SET status = "closed",
-                 closure_decision = "auto_closed",
-                 closed_at = NOW(),
-                 updated_at = NOW()
-             WHERE id = :id',
-            ['id' => (int) $ticket['id']]
-        );
+        $pdo->beginTransaction();
+        try {
+            $update = $pdo->prepare('UPDATE tickets SET status="closed", closure_decision="auto_closed",
+                closed_at=NOW(), updated_at=NOW()
+                WHERE id=:id AND status="resolved" AND closure_decision="pending" AND closure_due_at<=NOW()');
+            $update->execute(['id' => (int) $ticket['id']]);
+            if ($update->rowCount() !== 1) {
+                $pdo->rollBack();
+                continue;
+            }
+            portal_execute(
+                $pdo,
+                'INSERT INTO ticket_comments
+                (ticket_id, user_id, author_name, author_role, body, is_internal, created_at)
+                VALUES
+                (:ticket_id, :user_id, "Sistema", "system", :body, 0, NOW())',
+                [
+                    'ticket_id' => (int) $ticket['id'],
+                    'user_id' => (int) $ticket['user_id'],
+                    'body' => 'Chamado fechado automaticamente após 3 horas sem reprovação do cliente.',
+                ]
+            );
 
-        portal_execute(
-            $pdo,
-            'INSERT INTO ticket_comments
-            (ticket_id, user_id, author_name, author_role, body, is_internal, created_at)
-            VALUES
-            (:ticket_id, :user_id, "Sistema", "system", :body, 0, NOW())',
-            [
-                'ticket_id' => (int) $ticket['id'],
-                'user_id' => (int) $ticket['user_id'],
-                'body' => 'Chamado fechado automaticamente após 3 horas sem reprovação do cliente.',
-            ]
-        );
+            $pdo->commit();
+            $closed++;
+        } catch (Throwable $error) {
+            if ($pdo->inTransaction()) { $pdo->rollBack(); }
+            throw $error;
+        }
 
         if (($mailConfig['from_email'] ?? '') !== '') {
             portal_send_mail(
@@ -257,5 +264,5 @@ function portal_auto_close_due_tickets(PDO $pdo, array $mailConfig = []): int
         }
     }
 
-    return count($tickets);
+    return $closed;
 }

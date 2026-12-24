@@ -54,6 +54,7 @@ function portal_required_tables(): array
         'ticket_comments',
         'ticket_attachments',
         'ticket_email_messages',
+        'portal_requests',
         'chat_threads',
         'chat_messages',
         'chat_message_attachments',
@@ -66,7 +67,7 @@ function portal_required_tables(): array
 function portal_required_columns(): array
 {
     return [
-        'chat_threads' => ['ticket_id', 'client_user_id', 'last_read_admin_at', 'last_read_client_at'],
+        'chat_threads' => ['ticket_id', 'client_user_id', 'last_read_admin_at', 'last_read_client_at', 'read_admin_id', 'read_client_id'],
         'chat_messages' => ['body'],
         'tickets' => ['assigned_to', 'closed_at', 'sla_due_at', 'closure_note', 'closure_requested_at', 'closure_due_at', 'closure_decision'],
         'ticket_time_entries' => ['started_at', 'ended_at', 'duration_minutes'],

@@ -11,13 +11,18 @@ if ($user['account_type'] === 'admin') {
 
 $publicId = trim((string) ($_GET['id'] ?? ''));
 
+$writing = $_SERVER['REQUEST_METHOD'] === 'POST';
+if ($writing) {
+    portal_verify_csrf();
+    portal_begin_ticket_write($pdo, $user);
+}
 $ticket = portal_fetch_one(
     $pdo,
     'SELECT t.*, s.name AS sla_name
      FROM tickets t
      LEFT JOIN sla_policies s ON s.id = t.sla_policy_id
      WHERE t.public_id = :public_id AND t.user_id = :user_id
-     LIMIT 1',
+     LIMIT 1' . ($writing ? ' FOR UPDATE' : ''),
     [
         'public_id' => $publicId,
         'user_id' => $user['id'],
@@ -30,14 +35,13 @@ if ($ticket === null || !portal_ticket_can_access($user, $ticket)) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    portal_verify_csrf();
-
     $action = (string) ($_POST['action'] ?? '');
     portal_authorize(portal_ticket_can_act($user, $ticket, $action));
 
     if ($action === 'approve_closure' && portal_ticket_is_pending_closure($ticket)) {
         portal_approve_ticket_closure($pdo, $ticket, $user);
 
+        $pdo->commit();
         portal_send_mail(
             $config['mail'],
             $config['mail']['support_recipient'],
@@ -62,10 +66,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             portal_reject_ticket_closure($pdo, $ticket, $user, $rejectionReason);
         } catch (Throwable $exception) {
-            portal_flash('error', $exception->getMessage());
+            portal_flash('error', 'Não foi possível alterar o encerramento. Confira os dados.');
             portal_redirect('./ticket.php?id=' . urlencode($publicId));
         }
 
+        $pdo->commit();
         portal_send_mail(
             $config['mail'],
             $config['mail']['support_recipient'],
@@ -122,6 +127,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]
         );
 
+        $pdo->commit();
         portal_send_mail(
             $config['mail'],
             $config['mail']['support_recipient'],
@@ -163,77 +169,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ['score' => $score, 'comment' => mb_substr($comment, 0, 500), 'id' => (int) $ticket['id']]
         );
         portal_log_ticket_activity($pdo, (int) $ticket['id'], (int) $user['id'], 'csat', 'Cliente avaliou o atendimento com ' . $score . '/5.');
+        $pdo->commit();
         portal_flash('success', 'Obrigado pela avaliação!');
         portal_redirect('./ticket.php?id=' . urlencode($publicId));
     }
 
     $message = trim((string) ($_POST['message'] ?? ''));
-    $attachments = [];
+    $attachments = portal_record_reply($pdo, $ticket, $user, $message, false);
+    portal_send_mail(
+        $config['mail'],
+        $config['mail']['support_recipient'],
+        '[Portal Slax] Atualização do cliente em ' . $ticket['public_id'],
+        implode(PHP_EOL, [
+            'O cliente atualizou um chamado no portal.',
+            '',
+            'Chamado: ' . $ticket['public_id'],
+            'Cliente: ' . $user['company_name'],
+            'Responsável: ' . $user['full_name'],
+            'Arquivos anexados: ' . count($attachments),
+            '',
+            $message !== '' ? $message : 'Atualização enviada com arquivos anexados.',
+        ]),
+        $user['email']
+    );
 
-    try {
-        $attachments = portal_store_uploaded_images('images');
-    } catch (Throwable $exception) {
-        portal_flash('error', $exception->getMessage());
-        portal_redirect('./ticket.php?id=' . urlencode($publicId));
-    }
-
-    if ($message === '' && $attachments === []) {
-        portal_flash('error', 'Escreva uma atualização ou envie pelo menos uma imagem.');
-    } else {
-        portal_execute(
-            $pdo,
-            'INSERT INTO ticket_comments
-            (ticket_id, user_id, author_name, author_role, body, is_internal, created_at)
-            VALUES
-            (:ticket_id, :user_id, :author_name, :author_role, :body, 0, NOW())',
-            [
-                'ticket_id' => (int) $ticket['id'],
-                'user_id' => $user['id'],
-                'author_name' => $user['full_name'],
-                'author_role' => 'client',
-                'body' => $message !== '' ? $message : 'Atualização com imagem anexada.',
-            ]
-        );
-
-        $commentId = (int) $pdo->lastInsertId();
-
-        if ($attachments !== []) {
-            portal_save_attachments($pdo, (int) $ticket['id'], $commentId, (int) $user['id'], $attachments);
-        }
-
-        portal_execute(
-            $pdo,
-            "UPDATE tickets
-             SET status = CASE WHEN status IN ('resolved', 'closed') THEN 'in_progress' ELSE status END,
-                 closure_decision = CASE WHEN status IN ('resolved', 'closed') THEN 'rejected' ELSE closure_decision END,
-                 closure_due_at = CASE WHEN status IN ('resolved', 'closed') THEN NULL ELSE closure_due_at END,
-                 closure_requested_at = CASE WHEN status IN ('resolved', 'closed') THEN NULL ELSE closure_requested_at END,
-                 closed_at = CASE WHEN status = 'closed' THEN NULL ELSE closed_at END,
-                 updated_at = NOW()
-             WHERE id = :id",
-            ['id' => (int) $ticket['id']]
-        );
-
-        portal_send_mail(
-            $config['mail'],
-            $config['mail']['support_recipient'],
-            '[Portal Slax] Atualização do cliente em ' . $ticket['public_id'],
-            implode(PHP_EOL, [
-                'O cliente atualizou um chamado no portal.',
-                '',
-                'Chamado: ' . $ticket['public_id'],
-                'Cliente: ' . $user['company_name'],
-                'Responsável: ' . $user['full_name'],
-                'Imagens anexadas: ' . count($attachments),
-                '',
-                $message !== '' ? $message : 'Atualização enviada com imagens anexadas.',
-            ]),
-            $user['email']
-        );
-
-        portal_flash('success', 'Atualização enviada para o time da Slax.');
-        portal_redirect('./ticket.php?id=' . urlencode($publicId));
-    }
+    portal_flash('success', 'Atualização enviada para o time da Slax.');
+    portal_redirect('./ticket.php?id=' . urlencode($publicId));
 }
 
 $comments = portal_fetch_all(
@@ -241,7 +202,7 @@ $comments = portal_fetch_all(
     'SELECT id, author_name, author_role, body, created_at
      FROM ticket_comments
      WHERE ticket_id = :ticket_id AND is_internal = 0
-     ORDER BY created_at ASC',
+     ORDER BY created_at ASC, id ASC',
     ['ticket_id' => (int) $ticket['id']]
 );
 
@@ -261,7 +222,6 @@ $chatIssueMessage = null;
 try {
     $chatThread = portal_chat_thread_for_ticket($pdo, (int) $ticket['id'], (int) $user['id'], true);
     if ($chatThread !== null) {
-        portal_chat_mark_read($pdo, (int) $chatThread['id'], 'client');
         $attachmentsByMessage = [];
         try {
             $attachmentsByMessage = portal_chat_attachments_by_message($pdo, (int) $chatThread['id']);
@@ -468,7 +428,7 @@ portal_render_start('Detalhe do chamado', [
                           <div class="p-message-atts">
                             <?php foreach ($attachmentsByComment[(int) $comment['id']] as $attachment): ?>
                               <a class="p-message-att" href="<?= portal_e(portal_upload_public_path($attachment['file_name'])) ?>" target="_blank" rel="noopener noreferrer">
-                                <img src="<?= portal_e(portal_upload_public_path($attachment['file_name'])) ?>" alt="<?= portal_e($attachment['original_name']) ?>">
+                                <?php if ($attachment['mime_type'] !== 'text/plain'): ?><img src="<?= portal_e(portal_upload_public_path($attachment['file_name'])) ?>" alt="<?= portal_e($attachment['original_name']) ?>"><?php endif; ?>
                                 <span><?= portal_e($attachment['original_name']) ?></span>
                                 <small><?= portal_e(portal_format_file_size((int) $attachment['file_size'])) ?></small>
                               </a>
@@ -481,9 +441,11 @@ portal_render_start('Detalhe do chamado', [
                 </div>
               </section>
 
+              <?php if (portal_ticket_can_act($user, $ticket, 'reply')): ?>
               <form class="p-composer" method="post" action="./ticket.php?id=<?= portal_e($ticket['public_id']) ?>" enctype="multipart/form-data">
                 <?= portal_csrf_input() ?>
                 <input type="hidden" name="action" value="reply">
+                <input type="hidden" name="request_key" value="<?= bin2hex(random_bytes(16)) ?>">
                 <div class="p-composer-head">
                   <div class="p-composer-modes">
                     <span class="p-composer-mode is-active">Atualizar chamado</span>
@@ -496,13 +458,14 @@ portal_render_start('Detalhe do chamado', [
                     <label>
                       <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" style="display:inline-block;vertical-align:-2px"><path d="m21 12-8.5 8.5a5 5 0 0 1-7-7L14 5a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L16 7"/></svg>
                       <span data-file-label>Anexar evidência</span>
-                      <input type="file" name="images[]" accept=".jpg,.jpeg,.png,.webp,.gif,image/*" multiple style="display:none">
+                      <input type="file" name="images[]" accept=".jpg,.jpeg,.png,.webp,.gif,.txt" multiple style="display:none">
                     </label>
                     <button class="button primary p-composer-send" type="submit">Enviar atualização</button>
                   </div>
                   <p class="p-composer-hint">Sua mensagem entra no histórico oficial e notifica o time da SLAX.</p>
                 </div>
               </form>
+              <?php endif; ?>
             </div>
 
             <aside class="p-ticket-side">
@@ -579,6 +542,9 @@ portal_render_start('Detalhe do chamado', [
                           <span><?= portal_e($message['created_label']) ?></span>
                         </header>
                         <p><?= nl2br(portal_e($message['body'])) ?></p>
+                        <?php foreach ($message['attachments'] as $file): ?>
+                          <a href="<?= portal_e($file['url']) ?>"><?= portal_e($file['original_name']) ?></a>
+                        <?php endforeach; ?>
                       </article>
                     <?php endforeach; ?>
                   </div>
@@ -591,8 +557,8 @@ portal_render_start('Detalhe do chamado', [
                       <textarea name="message" rows="4" placeholder="Escreva aqui sua mensagem para o analista da Slax."></textarea>
                     </label>
                     <label class="field field-span-2">
-                      <span>Imagens</span>
-                      <input type="file" name="images[]" accept=".jpg,.jpeg,.png,.webp,.gif,image/*" multiple>
+                      <span>Imagens ou TXT</span>
+                      <input type="file" name="images[]" accept=".jpg,.jpeg,.png,.webp,.gif,.txt" multiple>
                       <small class="portal-field-help">Envie prints e evidências sem sair da conversa.</small>
                     </label>
                     <div class="portal-chat-modal-actions">

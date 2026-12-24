@@ -13,5 +13,13 @@ function portal_send_mail(array $config, string $to, string $subject, string $bo
         $headers[] = 'Reply-To: ' . $replyTo;
     }
 
-    return mail($to, $subject, $body, implode(PHP_EOL, $headers));
+    try {
+        if (@mail($to, $subject, $body, implode(PHP_EOL, $headers))) {
+            return true;
+        }
+    } catch (Throwable) {
+        // O registro já foi confirmado. Não divulgar destinatários ou cabeçalhos.
+    }
+    error_log('portal_mail_delivery_failed');
+    return false;
 }

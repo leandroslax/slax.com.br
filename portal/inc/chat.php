@@ -105,17 +105,10 @@ function portal_chat_threads_for_admin(PDO $pdo): array
                 FROM chat_messages cm
                 WHERE cm.thread_id = ct.id
                   AND BINARY cm.sender_role = BINARY "client"
-                  AND (
-                    ct.last_read_admin_at IS NULL
-                    OR cm.created_at > ct.last_read_admin_at
-                  )
+                  AND cm.id > COALESCE(ct.read_admin_id, 0)
             ) AS unread_count_admin,
-            CASE
-                WHEN ct.last_message_at IS NOT NULL
-                 AND (ct.last_read_admin_at IS NULL OR ct.last_message_at > ct.last_read_admin_at)
-                THEN 1
-                ELSE 0
-            END AS unread_for_admin
+            EXISTS (SELECT 1 FROM chat_messages cm WHERE cm.thread_id = ct.id
+                    AND cm.sender_role = "client" AND cm.id > COALESCE(ct.read_admin_id, 0)) AS unread_for_admin
          FROM chat_threads ct
          INNER JOIN users u ON u.id = ct.client_user_id
          INNER JOIN tickets t ON t.id = ct.ticket_id AND t.user_id = ct.client_user_id
@@ -138,10 +131,7 @@ function portal_chat_unread_total_for_admin(PDO $pdo): int
             FROM chat_messages cm
             WHERE cm.thread_id = ct.id
               AND BINARY cm.sender_role = BINARY "client"
-              AND (
-                ct.last_read_admin_at IS NULL
-                OR cm.created_at > ct.last_read_admin_at
-              )
+              AND cm.id > COALESCE(ct.read_admin_id, 0)
          )' . $scopeSql,
         $scopeParams
     );
@@ -163,10 +153,7 @@ function portal_chat_unread_total_for_client(PDO $pdo, int $clientUserId): int
               FROM chat_messages cm
               WHERE cm.thread_id = ct.id
                 AND BINARY cm.sender_role = BINARY "admin"
-                AND (
-                  ct.last_read_client_at IS NULL
-                  OR cm.created_at > ct.last_read_client_at
-                )
+                AND cm.id > COALESCE(ct.read_client_id, 0)
            )' . $scopeSql,
         $scopeParams + ['client_user_id' => $clientUserId]
     );
@@ -233,8 +220,6 @@ function portal_chat_send_message(PDO $pdo, int $threadId, array $user, string $
     }
 
     $role = ($user['account_type'] ?? 'client') === 'admin' ? 'admin' : 'client';
-    $markAdminRead = $role === 'admin' ? 1 : 0;
-    $markClientRead = $role === 'client' ? 1 : 0;
 
     portal_execute(
         $pdo,
@@ -258,36 +243,23 @@ function portal_chat_send_message(PDO $pdo, int $threadId, array $user, string $
         'UPDATE chat_threads
          SET status = "open",
              last_message_at = NOW(),
-             last_read_admin_at = CASE WHEN :mark_admin_read = 1 THEN NOW() ELSE last_read_admin_at END,
-             last_read_client_at = CASE WHEN :mark_client_read = 1 THEN NOW() ELSE last_read_client_at END,
              updated_at = NOW()
          WHERE id = :id',
         [
             'id' => $threadId,
-            'mark_admin_read' => $markAdminRead,
-            'mark_client_read' => $markClientRead,
         ]
     );
 
     return $messageId;
 }
 
-function portal_chat_mark_read(PDO $pdo, int $threadId, string $accountType): void
+function portal_chat_mark_read(PDO $pdo, int $threadId, string $accountType, int $messageId): void
 {
-    if ($accountType === 'admin') {
-        portal_execute(
-            $pdo,
-            'UPDATE chat_threads SET last_read_admin_at = NOW(), updated_at = updated_at WHERE id = :id',
-            ['id' => $threadId]
-        );
-        return;
-    }
-
-    portal_execute(
-        $pdo,
-        'UPDATE chat_threads SET last_read_client_at = NOW(), updated_at = updated_at WHERE id = :id',
-        ['id' => $threadId]
-    );
+    $side = $accountType === 'admin' ? 'admin' : 'client';
+    portal_execute($pdo, "UPDATE chat_threads ct JOIN chat_messages m ON m.thread_id=ct.id
+        SET ct.read_{$side}_id=m.id, ct.last_read_{$side}_at=NOW()
+        WHERE ct.id=:thread AND m.id=:message AND m.id > COALESCE(ct.read_{$side}_id, 0)",
+        ['thread' => $threadId, 'message' => $messageId]);
 }
 
 function portal_chat_save_attachments(PDO $pdo, int $messageId, ?int $userId, array $attachments): void

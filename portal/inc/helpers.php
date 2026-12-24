@@ -278,9 +278,10 @@ function portal_normalize_uploaded_files(string $field): array
     }
 
     $normalized = [];
-    $count = count($files['name']);
-
-    for ($index = 0; $index < $count; $index++) {
+    foreach (array_keys($files['name']) as $index) {
+        if (!is_string($files['name'][$index]) || !is_int($files['error'][$index] ?? null)) {
+            throw new InvalidArgumentException('Formato de envio inválido.');
+        }
         $normalized[] = [
             'name' => $files['name'][$index] ?? '',
             'type' => $files['type'][$index] ?? '',
@@ -293,72 +294,88 @@ function portal_normalize_uploaded_files(string $field): array
     return $normalized;
 }
 
+function portal_attachment_mime(string $bytes, string $name): string
+{
+    $mime = (new finfo(FILEINFO_MIME_TYPE))->buffer($bytes);
+    $allowed = portal_allowed_image_mimes() + ['text/plain' => 'txt'];
+    $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+    if ($bytes === '' || strlen($bytes) > 5242880 || !isset($allowed[$mime])
+        || ($ext === 'jpeg' ? 'jpg' : $ext) !== $allowed[$mime]
+        || strlen($name) > 255 || !preg_match('/^[\pL\pN_][\pL\pN_ .()\-]*$/uD', $name)
+        || str_contains($name, '..') || preg_match('~<\s*(?:\?php|\?=|!doctype|/?(?:html|svg|script|iframe|body|object|embed|img|div|style)\b)~i', $bytes)) {
+        throw new InvalidArgumentException('Arquivo inválido. Use JPG, PNG, GIF, WEBP ou TXT simples com nome seguro.');
+    }
+    if ($mime === 'text/plain') {
+        if (!preg_match('//u', $bytes) || preg_match('/[<>\x00-\x08\x0b\x0c\x0e-\x1f]|^\s*(?:#!|@echo\b)/i', $bytes)) {
+            throw new InvalidArgumentException('Envie texto UTF-8 simples sem marcação.');
+        }
+    } else {
+        $info = @getimagesizefromstring($bytes);
+        $complete = match ($mime) {
+            'image/png' => str_ends_with($bytes, "IEND\xaeB\x60\x82"),
+            'image/jpeg' => str_ends_with($bytes, "\xff\xd9"),
+            'image/gif' => str_ends_with($bytes, ';'),
+            'image/webp' => strlen($bytes) >= 12 && unpack('V', substr($bytes, 4, 4))[1] + 8 === strlen($bytes),
+            default => false,
+        };
+        if (!$complete || !$info || $info['mime'] !== $mime || $info[0] * $info[1] > 40000000) {
+            throw new InvalidArgumentException('Imagem inválida ou muito grande.');
+        }
+    }
+    return $mime;
+}
+
+function portal_store_attachment(string $bytes, string $name, ?string $expected = null): array
+{
+    $mime = portal_attachment_mime($bytes, $name);
+    if ($expected !== null && $expected !== $mime) {
+        throw new InvalidArgumentException('Tipo de anexo inconsistente.');
+    }
+    $dir = portal_upload_directory();
+    if (is_link($dir) || (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir))) {
+        throw new RuntimeException('Armazenamento indisponível.');
+    }
+    $file = bin2hex(random_bytes(20)) . '.' . (portal_allowed_image_mimes()[$mime] ?? 'txt');
+    $path = $dir . '/' . $file;
+    $stream = @fopen($path, 'xb');
+    if (!$stream) {
+        throw new RuntimeException('Arquivo indisponível.');
+    }
+    $written = fwrite($stream, $bytes);
+    if (!fclose($stream) || $written !== strlen($bytes)) {
+        @unlink($path);
+        throw new RuntimeException('Gravação incompleta.');
+    }
+    return ['original_name' => $name, 'file_name' => $file, 'file_path' => 'uploads/tickets/' . $file,
+        'mime_type' => $mime, 'file_size' => strlen($bytes)];
+}
+
+function portal_discard_uploads(array $files): void
+{
+    foreach ($files as $file) {
+        @unlink(portal_upload_directory() . '/' . $file['file_name']);
+    }
+}
+
 function portal_store_uploaded_images(string $field = 'images', int $maxFiles = 4, int $maxBytes = 5_242_880): array
 {
-    $files = portal_normalize_uploaded_files($field);
-
-    if ($files === []) {
-        return [];
-    }
-
-    $validFiles = array_values(array_filter($files, static fn(array $file): bool => (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE));
-
-    if ($validFiles === []) {
-        return [];
-    }
-
-    if (count($validFiles) > $maxFiles) {
-        throw new RuntimeException('Envie no máximo ' . $maxFiles . ' imagens por atualização.');
-    }
-
-    $uploadDir = portal_upload_directory();
-
-    if (!is_dir($uploadDir) && !mkdir($uploadDir, 0775, true) && !is_dir($uploadDir)) {
-        throw new RuntimeException('Não foi possível preparar a pasta de uploads do portal.');
-    }
-
-    $finfo = new finfo(FILEINFO_MIME_TYPE);
-    $allowed = portal_allowed_image_mimes();
     $stored = [];
-
-    foreach ($validFiles as $file) {
-        $error = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
-        $size = (int) ($file['size'] ?? 0);
-        $tmpName = (string) ($file['tmp_name'] ?? '');
-        $originalName = trim((string) ($file['name'] ?? 'imagem'));
-
-        if ($error !== UPLOAD_ERR_OK) {
-            throw new RuntimeException('Uma das imagens não conseguiu ser enviada. Tente novamente.');
+    try {
+        foreach (portal_normalize_uploaded_files($field) as $file) {
+            if ($file['error'] === UPLOAD_ERR_NO_FILE) {
+                continue;
+            }
+            if (count($stored) >= $maxFiles || $file['error'] !== UPLOAD_ERR_OK
+                || $file['size'] > $maxBytes || !is_uploaded_file($file['tmp_name'])) {
+                throw new InvalidArgumentException('Falha no envio. Use até 4 arquivos de até 5 MB cada.');
+            }
+            $stored[] = portal_store_attachment((string) file_get_contents($file['tmp_name']), $file['name']);
         }
-
-        if ($size <= 0 || $size > $maxBytes) {
-            throw new RuntimeException('Cada imagem deve ter até 5 MB.');
-        }
-
-        $mime = (string) $finfo->file($tmpName);
-        if (!isset($allowed[$mime])) {
-            throw new RuntimeException('Só são aceitas imagens JPG, PNG, WEBP ou GIF.');
-        }
-
-        $extension = $allowed[$mime];
-        $safeBase = preg_replace('/[^a-zA-Z0-9_-]+/', '-', pathinfo($originalName, PATHINFO_FILENAME)) ?: 'imagem';
-        $fileName = strtolower(date('YmdHis') . '-' . bin2hex(random_bytes(5)) . '-' . $safeBase . '.' . $extension);
-        $destination = $uploadDir . '/' . $fileName;
-
-        if (!move_uploaded_file($tmpName, $destination)) {
-            throw new RuntimeException('Não foi possível salvar uma das imagens enviadas.');
-        }
-
-        $stored[] = [
-            'original_name' => $originalName,
-            'file_name' => $fileName,
-            'file_path' => 'uploads/tickets/' . $fileName,
-            'mime_type' => $mime,
-            'file_size' => $size,
-        ];
+        return $stored;
+    } catch (Throwable $error) {
+        portal_discard_uploads($stored);
+        throw $error;
     }
-
-    return $stored;
 }
 
 function portal_save_attachments(PDO $pdo, int $ticketId, int $commentId, ?int $userId, array $attachments): void

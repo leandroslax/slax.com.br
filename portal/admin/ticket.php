@@ -7,6 +7,11 @@ $user = portal_require_admin();
 portal_authorize(portal_admin_route_allowed(basename(__FILE__), $_SERVER['REQUEST_METHOD'] ?? 'GET'));
 $publicId = trim((string) ($_GET['id'] ?? ''));
 
+$writing = $_SERVER['REQUEST_METHOD'] === 'POST';
+if ($writing) {
+    portal_verify_csrf();
+    portal_begin_ticket_write($pdo, $user);
+}
 $ticket = portal_fetch_one(
     $pdo,
     'SELECT t.*, u.full_name AS client_name, u.company_name, u.email, s.name AS sla_name
@@ -14,7 +19,7 @@ $ticket = portal_fetch_one(
      INNER JOIN users u ON u.id = t.user_id
      LEFT JOIN sla_policies s ON s.id = t.sla_policy_id
      WHERE t.public_id = :public_id
-     LIMIT 1',
+     LIMIT 1' . ($writing ? ' FOR UPDATE' : ''),
     ['public_id' => $publicId]
 );
 
@@ -30,8 +35,6 @@ $assignees = portal_fetch_all(
 
 /* ── Ações ───────────────────────────────────────────────────────────────── */
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    portal_verify_csrf();
-
     $action = (string) ($_POST['action'] ?? '');
     portal_authorize(portal_ticket_can_act($user, $ticket, $action));
 
@@ -40,7 +43,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $priority = (string) ($_POST['priority'] ?? $ticket['priority']);
         $category = (string) ($_POST['category'] ?? $ticket['category']);
         portal_authorize(isset(portal_statuses()[$status], portal_priorities()[$priority], portal_categories()[$category]));
-        $slaId = (int) ($_POST['sla_policy_id'] ?? 0);
+        $slaId = (int) ($_POST['sla_policy_id'] ?? $ticket['sla_policy_id'] ?? 0);
         $closureNote = trim((string) ($_POST['closure_note'] ?? ''));
         $resolvedClosureNote = $closureNote !== '' ? $closureNote : portal_default_closure_note($ticket);
 
@@ -52,16 +55,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         portal_authorize($currentAssignee === $assigneeId || portal_valid_assignee($pdo, $assigneeId));
 
-        if (in_array($status, ['resolved', 'closed'], true)) {
+        portal_authorize($status !== 'closed');
+        if ($status === 'resolved') {
+            portal_authorize(!in_array($ticket['status'], ['resolved', 'closed'], true) && !portal_ticket_is_pending_closure($ticket));
             try {
                 portal_request_ticket_closure($pdo, $ticket, $user, $resolvedClosureNote);
             } catch (Throwable $exception) {
-                portal_flash('error', $exception->getMessage());
+                portal_flash('error', 'Não foi possível alterar o encerramento. Confira os dados.');
                 portal_redirect('./ticket.php?id=' . urlencode($publicId));
             }
 
             portal_log_ticket_activity($pdo, (int) $ticket['id'], (int) $user['id'], 'closure_requested', 'Encerramento enviado para aprovação do cliente.');
 
+            $pdo->commit();
             portal_send_mail(
                 $config['mail'],
                 $ticket['email'],
@@ -87,7 +93,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // Reabrir chamado encerrado exige confirmação explícita.
-        $wasClosed = in_array($ticket['status'], ['closed', 'resolved'], true);
+        $wasClosed = portal_ticket_is_pending_closure($ticket) || in_array($ticket['status'], ['closed', 'resolved'], true);
         $isReopening = $wasClosed && !in_array($status, ['closed', 'resolved'], true);
         if ($isReopening && ($_POST['confirm_reopen'] ?? '') !== '1') {
             portal_flash('error', 'Para reabrir um chamado encerrado é necessário confirmar a ação.');
@@ -99,11 +105,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             : null;
 
         $dueAt = $sla !== null ? portal_due_at($ticket['created_at'], (int) $sla['resolution_hours']) : null;
-        $closedAt = $status === 'closed' ? (new DateTimeImmutable())->format('Y-m-d H:i:s') : null;
-
-        if (in_array($status, ['closed', 'resolved'], true)) {
-            portal_stop_open_entries($pdo, (int) $ticket['id']);
-        }
 
         $assignedAt = $assigneeId !== null
             ? (($currentAssignee !== null && $currentAssignee === $assigneeId && !empty($ticket['assigned_at'])) ? $ticket['assigned_at'] : (new DateTimeImmutable())->format('Y-m-d H:i:s'))
@@ -137,7 +138,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'sla_due_at' => $dueAt,
                 'assigned_to' => $assigneeId,
                 'assigned_at' => $assignedAt,
-                'closed_at' => $closedAt,
+                'closed_at' => null,
                 'id' => (int) $ticket['id'],
             ]
         );
@@ -193,69 +194,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'reply') {
         $message = trim((string) ($_POST['message'] ?? ''));
         $isInternal = isset($_POST['is_internal']) ? 1 : 0;
-        $attachments = [];
-
-        try {
-            $attachments = portal_store_uploaded_images('images');
-        } catch (Throwable $exception) {
-            portal_flash('error', $exception->getMessage());
-            portal_redirect('./ticket.php?id=' . urlencode($publicId));
+        $attachments = portal_record_reply($pdo, $ticket, $user, $message, (bool) $isInternal);
+        if ($isInternal === 0) {
+            portal_send_mail(
+                $config['mail'],
+                $ticket['email'],
+                '[Portal Slax] Nova resposta no chamado ' . $ticket['public_id'],
+                implode(PHP_EOL, [
+                    'O time da Slax adicionou uma atualização ao seu chamado.',
+                    '',
+                    'Chamado: ' . $ticket['public_id'],
+                    'Assunto: ' . $ticket['subject'],
+                    'Arquivos anexados: ' . count($attachments),
+                    '',
+                    $message !== '' ? $message : 'Atualização enviada com arquivos anexados.',
+                ])
+            );
         }
 
-        if ($message === '' && $attachments === []) {
-            portal_flash('error', 'Escreva uma resposta, uma observação ou envie pelo menos uma imagem.');
-        } else {
-            portal_execute(
-                $pdo,
-                'INSERT INTO ticket_comments
-                (ticket_id, user_id, author_name, author_role, body, is_internal, created_at)
-                VALUES
-                (:ticket_id, :user_id, :author_name, :author_role, :body, :is_internal, NOW())',
-                [
-                    'ticket_id' => (int) $ticket['id'],
-                    'user_id' => $user['id'],
-                    'author_name' => $user['full_name'],
-                    'author_role' => 'admin',
-                    'body' => $message !== '' ? $message : 'Atualização com imagem anexada.',
-                    'is_internal' => $isInternal,
-                ]
-            );
-
-            $commentId = (int) $pdo->lastInsertId();
-
-            if ($attachments !== []) {
-                portal_save_attachments($pdo, (int) $ticket['id'], $commentId, (int) $user['id'], $attachments);
-            }
-
-            portal_execute($pdo, 'UPDATE tickets SET updated_at = NOW() WHERE id = :id', ['id' => (int) $ticket['id']]);
-
-            if ($isInternal === 0) {
-                portal_send_mail(
-                    $config['mail'],
-                    $ticket['email'],
-                    '[Portal Slax] Nova resposta no chamado ' . $ticket['public_id'],
-                    implode(PHP_EOL, [
-                        'O time da Slax adicionou uma atualização ao seu chamado.',
-                        '',
-                        'Chamado: ' . $ticket['public_id'],
-                        'Assunto: ' . $ticket['subject'],
-                        'Imagens anexadas: ' . count($attachments),
-                        '',
-                        $message !== '' ? $message : 'Atualização enviada com imagens anexadas.',
-                    ])
-                );
-            }
-
-            portal_log_ticket_activity(
-                $pdo,
-                (int) $ticket['id'],
-                (int) $user['id'],
-                $isInternal === 1 ? 'internal_note' : 'public_reply',
-                $isInternal === 1 ? 'Nota interna adicionada.' : 'Resposta enviada ao cliente.'
-            );
-
-            portal_flash('success', $isInternal === 1 ? 'Nota interna registrada.' : 'Resposta enviada ao cliente.');
-        }
+        portal_flash('success', $isInternal === 1 ? 'Nota interna registrada.' : 'Resposta enviada ao cliente.');
     }
 
     if ($action === 'assign') {
@@ -265,6 +222,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($action === 'start_timer') {
+        portal_authorize(portal_active_time_entry($pdo, (int) $ticket['id']) === null);
         portal_start_time_entry($pdo, (int) $ticket['id'], (int) $user['id']);
         if ($ticket['status'] === 'open') {
             portal_execute($pdo, "UPDATE tickets SET status = 'in_progress', updated_at = NOW() WHERE id = :id", ['id' => (int) $ticket['id']]);
@@ -283,6 +241,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         portal_flash('success', 'Atendimento encerrado. Tempo registrado: ' . portal_format_minutes($minutes) . '.');
     }
 
+    if ($pdo->inTransaction()) {
+        $pdo->commit();
+    }
     portal_redirect('./ticket.php?id=' . urlencode($publicId));
 }
 
@@ -292,7 +253,7 @@ $comments = portal_fetch_all(
     'SELECT id, author_name, author_role, body, is_internal, created_at
      FROM ticket_comments
      WHERE ticket_id = :ticket_id
-     ORDER BY created_at ASC',
+     ORDER BY created_at ASC, id ASC',
     ['ticket_id' => (int) $ticket['id']]
 );
 
@@ -350,7 +311,6 @@ $chatMessages = [];
 try {
     $chatThread = portal_chat_thread_for_ticket($pdo, (int) $ticket['id'], (int) $ticket['user_id'], true);
     if ($chatThread !== null) {
-        portal_chat_mark_read($pdo, (int) $chatThread['id'], 'admin');
         $attachmentsByMessage = [];
         try {
             $attachmentsByMessage = portal_chat_attachments_by_message($pdo, (int) $chatThread['id']);
@@ -488,7 +448,7 @@ portal_render_start('Chamado ' . $ticket['public_id'], [
                             <div class="p-message-atts">
                               <?php foreach ($attachmentsByComment[(int) $comment['id']] as $attachment): ?>
                                 <a class="p-message-att" href="<?= portal_e(portal_upload_public_path($attachment['file_name'])) ?>" target="_blank" rel="noopener noreferrer">
-                                  <img src="<?= portal_e(portal_upload_public_path($attachment['file_name'])) ?>" alt="<?= portal_e($attachment['original_name']) ?>">
+                                  <?php if ($attachment['mime_type'] !== 'text/plain'): ?><img src="<?= portal_e(portal_upload_public_path($attachment['file_name'])) ?>" alt="<?= portal_e($attachment['original_name']) ?>"><?php endif; ?>
                                   <span><?= portal_e($attachment['original_name']) ?></span>
                                   <small><?= portal_e(portal_format_file_size((int) $attachment['file_size'])) ?></small>
                                 </a>
@@ -522,7 +482,7 @@ portal_render_start('Chamado ' . $ticket['public_id'], [
                       <div class="portal-attachments">
                         <?php foreach ($attachmentsFlat as $attachment): ?>
                           <a class="portal-attachment" href="<?= portal_e(portal_upload_public_path($attachment['file_name'])) ?>" target="_blank" rel="noopener noreferrer">
-                            <img src="<?= portal_e(portal_upload_public_path($attachment['file_name'])) ?>" alt="<?= portal_e($attachment['original_name']) ?>">
+                            <?php if ($attachment['mime_type'] !== 'text/plain'): ?><img src="<?= portal_e(portal_upload_public_path($attachment['file_name'])) ?>" alt="<?= portal_e($attachment['original_name']) ?>"><?php endif; ?>
                             <span><?= portal_e($attachment['original_name']) ?></span>
                             <small><?= portal_e(portal_format_file_size((int) $attachment['file_size'])) ?></small>
                           </a>
@@ -550,7 +510,7 @@ portal_render_start('Chamado ' . $ticket['public_id'], [
                           <label class="field"><span>Observação (opcional)</span><input type="text" name="timer_note" placeholder="Ex.: diagnóstico de performance, ajuste de índices…"></label>
                           <button class="button primary" type="submit">Encerrar atendimento</button>
                         </form>
-                      <?php else: ?>
+                      <?php elseif (portal_ticket_can_act($user, $ticket, 'start_timer')): ?>
                         <form method="post" action="./ticket.php?id=<?= portal_e($ticket['public_id']) ?>">
                           <?= portal_csrf_input() ?>
                           <input type="hidden" name="action" value="start_timer">
@@ -585,6 +545,7 @@ portal_render_start('Chamado ' . $ticket['public_id'], [
               <form class="p-composer" method="post" action="./ticket.php?id=<?= portal_e($ticket['public_id']) ?>" enctype="multipart/form-data" data-composer data-ticket-context="<?= portal_e($ticket['client_name'] . '|' . $ticket['public_id'] . '|' . $user['full_name']) ?>">
                 <?= portal_csrf_input() ?>
                 <input type="hidden" name="action" value="reply">
+                <input type="hidden" name="request_key" value="<?= bin2hex(random_bytes(16)) ?>">
                 <input type="checkbox" name="is_internal" value="1" data-composer-internal hidden>
 
                 <div class="p-composer-head">
@@ -607,7 +568,7 @@ portal_render_start('Chamado ' . $ticket['public_id'], [
                     <label>
                       <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" style="display:inline-block;vertical-align:-2px"><path d="m21 12-8.5 8.5a5 5 0 0 1-7-7L14 5a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L16 7"/></svg>
                       <span data-file-label>Anexar</span>
-                      <input type="file" name="images[]" accept=".jpg,.jpeg,.png,.webp,.gif,image/*" multiple style="display:none">
+                      <input type="file" name="images[]" accept=".jpg,.jpeg,.png,.webp,.gif,.txt" multiple style="display:none">
                     </label>
                     <button class="button primary p-composer-send" type="submit">Enviar mensagem</button>
                   </div>
@@ -632,6 +593,7 @@ portal_render_start('Chamado ' . $ticket['public_id'], [
                     <span>Status</span>
                     <select name="status" id="ticket-status-select">
                       <?php foreach (portal_statuses() as $key => $label): ?>
+                        <?php if ($key === 'closed' && !$isClosedState) continue; ?>
                         <option value="<?= portal_e($key) ?>" <?= $ticket['status'] === $key ? 'selected' : '' ?>><?= portal_e($label) ?></option>
                       <?php endforeach; ?>
                     </select>
@@ -753,6 +715,9 @@ portal_render_start('Chamado ' . $ticket['public_id'], [
                             <span><?= portal_e($message['created_label']) ?></span>
                           </header>
                           <p><?= nl2br(portal_e($message['body'])) ?></p>
+                        <?php foreach ($message['attachments'] as $file): ?>
+                          <a href="<?= portal_e($file['url']) ?>"><?= portal_e($file['original_name']) ?></a>
+                        <?php endforeach; ?>
                         </article>
                       <?php endforeach; ?>
                     </div>
@@ -763,7 +728,7 @@ portal_render_start('Chamado ' . $ticket['public_id'], [
                       <div class="p-composer-toolbar">
                         <label>
                           <span>Anexar</span>
-                          <input type="file" name="images[]" accept=".jpg,.jpeg,.png,.webp,.gif,image/*" multiple style="display:none">
+                          <input type="file" name="images[]" accept=".jpg,.jpeg,.png,.webp,.gif,.txt" multiple style="display:none">
                         </label>
                         <button class="button primary p-composer-send" type="submit">Enviar</button>
                       </div>

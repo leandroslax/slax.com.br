@@ -50,17 +50,22 @@ verify(request($url,$ceo,['action'=>'assign','_csrf'=>$token])[0]===302,'assign'
 verify(request($url,$ceo,['action'=>'start_timer','_csrf'=>$token])[0]===302,'timer starts');$entry=(int)$pdo->query('SELECT id FROM ticket_time_entries WHERE ticket_id='.$tickets['A'].' AND ended_at IS NULL')->fetchColumn();verify($entry>0,'timer entry exists');
 verify(request($url,$ceo,['action'=>'stop_timer','entry_id'=>$entry,'timer_note'=>'SYNTHETIC','_csrf'=>$token])[0]===302,'timer stops');verify((int)$pdo->query('SELECT duration_minutes FROM ticket_time_entries WHERE id='.$entry)->fetchColumn()>0,'timer duration recorded');
 verify(request($url,$ceo,['action'=>'stop_timer','entry_id'=>$entry,'_csrf'=>$token])[0]===403,'timer stop idempotent denial');
-verify(request($url,$ceo,['action'=>'reply','message'=>'SYNTHETIC PUBLIC REPLY','_csrf'=>$token])[0]===302,'admin public reply');
-[, $body]=request('ticket.php?id='.$tag.'A',$client);$ct=csrf($body);verify(request('chat-api.php',$client,['action'=>'send','ticket_id'=>$tickets['A'],'message'=>'SYNTHETIC CHAT','_csrf'=>$ct])[0]===200,'client ticket chat send');
+verify(request($url,$ceo,['action'=>'reply','request_key'=>bin2hex(random_bytes(16)),'message'=>'SYNTHETIC PUBLIC REPLY','_csrf'=>$token])[0]===302,'admin public reply');
+[, $body]=request('ticket.php?id='.$tag.'A',$client);$ct=csrf($body);verify(request('chat-api.php',$client,['action'=>'send','ticket_id'=>$tickets['A'],'request_key'=>bin2hex(random_bytes(16)),'message'=>'SYNTHETIC CHAT','_csrf'=>$ct])[0]===200,'client ticket chat send');
 verify(request('chat-api.php?action=messages&ticket_id='.$tickets['A'],$client)[0]===200,'client own chat read');verify(in_array(request('chat-api.php?action=messages&ticket_id='.$tickets['B'],$client)[0],[403,404],true),'client other chat denied');
 verify(request($url,$ceo,['action'=>'update_meta','status'=>'resolved','priority'=>'normal','category'=>'dba','closure_note'=>'SYNTHETIC COMPLETE','_csrf'=>$token])[0]===302,'closure request');verify($pdo->query('SELECT closure_decision FROM tickets WHERE id='.$tickets['A'])->fetchColumn()==='pending','closure pending');
 verify(request('ticket.php?id='.$tag.'A',$client,['action'=>'approve_closure','_csrf'=>$ct])[0]===302,'client approves');verify($pdo->query('SELECT status FROM tickets WHERE id='.$tickets['A'])->fetchColumn()==='closed','ticket closed');
 verify(request('ticket.php?id='.$tag.'A',$client,['action'=>'reopen_ticket','reopen_reason'=>'SYNTHETIC REOPEN','_csrf'=>$ct])[0]===302,'client reopens');verify($pdo->query('SELECT status FROM tickets WHERE id='.$tickets['A'])->fetchColumn()==='in_progress','ticket reopened');
 $audit=portal_fetch_one($pdo,'SELECT * FROM security_audit WHERE resource_id=:id',['id'=>$access]);verify($audit!==null&&!str_contains(json_encode($audit),$secret),'sanitized audit');
+require __DIR__.'/stage2-http.php';
 echo "PASS $checks HTTP checks: A/B, six roles, detail/list/search/reports, CSRF, internal notes, private images, traversal, explicit reveal/audit and session revocation.\n";
 }finally{
 if(isset($access)){$pdo->prepare('DELETE FROM security_audit WHERE resource_id=?')->execute([$access]);}
 foreach($kids as $id){$pdo->prepare('DELETE FROM knowledge_clients WHERE id=?')->execute([$id]);}
+if (isset($stageOwner)) {
+    $files = array_merge($files, $pdo->query("SELECT a.file_name FROM ticket_attachments a JOIN tickets t ON t.id=a.ticket_id WHERE t.user_id=$stageOwner
+        UNION ALL SELECT a.file_name FROM chat_message_attachments a JOIN chat_messages m ON m.id=a.message_id JOIN chat_threads c ON c.id=m.thread_id WHERE c.client_user_id=$stageOwner")->fetchAll(PDO::FETCH_COLUMN));
+}
 foreach($uids as $id){$pdo->prepare('DELETE FROM users WHERE id=?')->execute([$id]);}
-foreach($files as $name){@unlink(portal_upload_directory().'/'.$name);}
+foreach(array_unique($files) as $name){@unlink(portal_upload_directory().'/'.$name);}
 }
