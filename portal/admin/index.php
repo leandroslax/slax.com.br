@@ -167,10 +167,7 @@ portal_render_start('Visão geral', [
     'active' => '../admin/index.php',
     'user' => $user,
 ]);
-report_view($report,'dashboard');
 ?>
-          <h2>Operação atual · visão geral sem filtros de período</h2>
-
           <div class="portal-page-head">
             <div>
               <p class="eyebrow">Atendimento</p>
@@ -199,6 +196,8 @@ report_view($report,'dashboard');
               <a class="button secondary" href="./reports.php">Ver indicadores</a>
             </div>
           </div>
+          <?php report_view($report,'dashboard'); ?>
+          <h2 class="p-live-heading">Operação atual <small>Sem filtros de período</small></h2>
 
           <?php if ($overdue > 0 || $unassigned > 0): ?>
           <div class="p-dash-alert">

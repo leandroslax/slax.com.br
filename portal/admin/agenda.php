@@ -65,8 +65,8 @@ portal_render_start('Agenda operacional', [
           <div class="portal-page-head">
             <div>
               <p class="eyebrow">Agenda operacional</p>
-              <h1>Ritmo de operação, marcos de projeto e compromissos do time.</h1>
-              <p class="portal-muted">Uma visão única para chamados críticos, rituais de delivery, milestones de dados e janelas operacionais.</p>
+              <h1>Agenda da equipe</h1>
+              <p class="portal-muted">Consulte chamados críticos, marcos de projetos e janelas de manutenção.</p>
             </div>
             <div class="portal-page-actions">
               <a class="button secondary" href="./agenda.php?month=<?= portal_e($monthStart->modify('-1 month')->format('Y-m')) ?>">Mês anterior</a>
@@ -106,7 +106,7 @@ portal_render_start('Agenda operacional', [
                 </div>
               </div>
 
-              <div class="portal-agenda-calendar">
+              <div class="portal-agenda-calendar" tabindex="0" role="region" aria-label="Calendário mensal">
                 <div class="portal-agenda-weekday">Dom</div>
                 <div class="portal-agenda-weekday">Seg</div>
                 <div class="portal-agenda-weekday">Ter</div>

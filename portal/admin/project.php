@@ -35,8 +35,8 @@ $relatedTicketError = null;
 
 try {
     $relatedTickets = portal_project_related_tickets($pdo, $project);
-} catch (Throwable $exception) {
-    $relatedTicketError = $exception->getMessage();
+} catch (Throwable) {
+    $relatedTicketError = true;
 }
 
 portal_render_start('Projeto ' . $project['code'], [
@@ -49,7 +49,7 @@ portal_render_start('Projeto ' . $project['code'], [
 ?>
           <div class="portal-page-head">
             <div>
-              <p class="eyebrow">Projeto · <?= portal_e($project['code']) ?></p>
+              <p class="eyebrow">Projeto de demonstração · <?= portal_e($project['code']) ?></p>
               <h1><?= portal_e($project['name']) ?></h1>
               <p class="portal-muted"><?= portal_e($project['category']) ?> · <?= portal_e($project['client']) ?> · <?= portal_e($frameworkLabels[$project['framework']] ?? $project['framework']) ?></p>
             </div>
@@ -86,7 +86,7 @@ portal_render_start('Projeto ' . $project['code'], [
             <section class="portal-section-card portal-project-detail-main">
               <div class="portal-section-head">
                 <div>
-                  <h2>Plano do projeto</h2>
+                  <h2 id="plano">Plano do projeto</h2>
                   <p>Visão consolidada de execução, método, marcos e governança.</p>
                 </div>
                 <span class="portal-project-method"><?= portal_e($frameworkLabels[$project['framework']] ?? $project['framework']) ?></span>
@@ -115,8 +115,8 @@ portal_render_start('Projeto ' . $project['code'], [
 
                   <div class="portal-project-meta">
                     <div><span>Cliente</span><strong><?= portal_e($project['client']) ?></strong></div>
-                    <div><span>Owner</span><strong><?= portal_e($project['owner']) ?></strong></div>
-                    <div><span>Delivery lead</span><strong><?= portal_e($project['delivery_lead']) ?></strong></div>
+                    <div><span>Responsável</span><strong><?= portal_e($project['owner']) ?></strong></div>
+                    <div><span>Líder de entrega</span><strong><?= portal_e($project['delivery_lead']) ?></strong></div>
                     <div><span>Método</span><strong><?= portal_e($project['method_summary']) ?></strong></div>
                   </div>
                 </div>
@@ -161,7 +161,9 @@ portal_render_start('Projeto ' . $project['code'], [
                 </div>
               </div>
 
-              <?php if ($relatedTickets === []): ?>
+              <?php if ($relatedTicketError): ?>
+                <p role="alert">Não foi possível carregar os chamados relacionados. Tente novamente mais tarde.</p>
+              <?php elseif ($relatedTickets === []): ?>
                 <p class="portal-muted">Nenhum chamado relacionado encontrado ainda para este contexto.</p>
               <?php else: ?>
                 <div class="portal-project-related-list">
@@ -177,11 +179,6 @@ portal_render_start('Projeto ' . $project['code'], [
                 </div>
               <?php endif; ?>
 
-              <?php if ($relatedTicketError !== null): ?>
-                <div class="portal-alert portal-alert-error" style="margin-top:16px">
-                  A lista de chamados relacionados não pôde ser carregada agora. Detalhe técnico: <?= portal_e($relatedTicketError) ?>
-                </div>
-              <?php endif; ?>
             </aside>
           </div>
 <?php portal_render_end(true); ?>

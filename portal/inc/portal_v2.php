@@ -455,14 +455,16 @@ function portal_global_search(PDO $pdo, string $term): array
             ) : [];
 
             $notes = [];
-            try {
-                $notes = portal_fetch_all(
-                    $pdo,
-                    'SELECT id, title, updated_at FROM knowledge_notes WHERE title LIKE :q1 OR body LIKE :q2 ORDER BY updated_at DESC LIMIT 6',
-                    ['q1' => $like, 'q2' => $like]
-                );
-            } catch (Throwable) {
-                $notes = [];
+            if (portal_admin_route_allowed('conhecimento.php','GET')) {
+                try {
+                    $notes = portal_fetch_all(
+                        $pdo,
+                        'SELECT id, title, updated_at FROM knowledge_notes WHERE title LIKE :q1 OR body LIKE :q2 ORDER BY updated_at DESC LIMIT 6',
+                        ['q1' => $like, 'q2' => $like]
+                    );
+                } catch (Throwable) {
+                    $notes = [];
+                }
             }
 
             if ($tickets !== []) {
@@ -514,4 +516,24 @@ function portal_csat_label(?int $score): string
         5 => 'Muito satisfeito',
         default => 'Sem avaliação',
     };
+}
+
+// Filter choices come only from visible tickets, independent of the selected period.
+function portal_filter_people(PDO $db,string $dimension): array
+{
+    if (!portal_is_admin()) return [];
+    [$scope,$params]=portal_ticket_scope_sql();
+    $sql=match ($dimension) {
+        'client'=>"SELECT DISTINCT u.id,u.company_name AS label
+            FROM tickets t JOIN users u ON u.id=t.user_id
+            WHERE u.account_type='client' AND u.is_active=1{$scope} ORDER BY label,u.id",
+        'technician'=>"SELECT DISTINCT u.id,u.full_name AS label
+            FROM tickets t JOIN users u ON u.id=t.assigned_to
+            WHERE u.account_type='admin' AND u.is_active=1{$scope} ORDER BY label,u.id",
+    };
+    $people=[];
+    foreach (portal_fetch_all($db,$sql,$params) as $row) {
+        $people[$row['id']]=$row['label'] ?: 'Sem nome';
+    }
+    return $people;
 }

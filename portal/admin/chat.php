@@ -62,7 +62,7 @@ portal_render_start('Chat com clientes', [
 
           <?php if ($chatMigrationPending): ?>
             <div class="portal-alert portal-alert-error">
-              Migração pendente: execute <code>portal/sql/migrations/20260429_ticket_scoped_chat.sql</code> no phpMyAdmin para ativar o chat por chamado.
+              Não foi possível carregar as conversas. Tente novamente mais tarde.
             </div>
           <?php else: ?>
           <div class="portal-chat-layout">

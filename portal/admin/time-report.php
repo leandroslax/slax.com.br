@@ -26,14 +26,14 @@ portal_render_start('Relatório de horas', [
     'app_shell' => true,
     'site_root' => '../..',
     'portal_root' => '..',
-    'active' => '../admin/reports.php',
+    'active' => '../admin/time-report.php',
     'user' => $user,
 ]);
 ?>
           <div class="portal-page-head">
             <div>
               <p class="eyebrow">Relatório de horas</p>
-              <h1>Tempo de atendimento e base para faturamento.</h1>
+              <h1>Horas de atendimento e faturamento</h1>
             </div>
             <div class="portal-page-actions">
               <button class="button secondary portal-print-button" type="button" onclick="window.print()">
@@ -90,6 +90,7 @@ portal_render_start('Relatório de horas', [
           <?php if ($openEntries !== []): ?>
           <div class="portal-section-card portal-report-card">
             <h2>Sessões abertas agora</h2>
+            <div class="portal-table-wrap" tabindex="0">
             <table class="portal-table portal-table-ops">
               <thead>
                 <tr>
@@ -119,6 +120,7 @@ portal_render_start('Relatório de horas', [
                 <?php endforeach; ?>
               </tbody>
             </table>
+            </div>
           </div>
           <?php endif; ?>
 
@@ -126,6 +128,7 @@ portal_render_start('Relatório de horas', [
           <?php if ($entries !== []): ?>
           <div class="portal-section-card portal-report-card">
             <h2>Resumo por cliente — <?= portal_e($from) ?> a <?= portal_e($to) ?></h2>
+            <div class="portal-table-wrap" tabindex="0">
             <table class="portal-table">
               <thead>
                 <tr>
@@ -154,10 +157,12 @@ portal_render_start('Relatório de horas', [
                 </tr>
               </tfoot>
             </table>
+            </div>
           </div>
 
           <div class="portal-section-card portal-report-card">
             <h2>Resumo por chamado</h2>
+            <div class="portal-table-wrap" tabindex="0">
             <table class="portal-table portal-table-ops">
               <thead>
                 <tr>
@@ -187,11 +192,13 @@ portal_render_start('Relatório de horas', [
                 <?php endforeach; ?>
               </tbody>
             </table>
+            </div>
           </div>
 
           <!-- Detalhamento por sessão -->
           <div class="portal-section-card portal-report-card">
             <h2>Detalhamento de sessões</h2>
+            <div class="portal-table-wrap" tabindex="0">
             <table class="portal-table portal-table-ops">
               <thead>
                 <tr>
@@ -223,6 +230,7 @@ portal_render_start('Relatório de horas', [
                 <?php endforeach; ?>
               </tbody>
             </table>
+            </div>
           </div>
           <?php else: ?>
           <div class="portal-section-card portal-report-card">

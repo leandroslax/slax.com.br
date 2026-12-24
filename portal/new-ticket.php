@@ -167,7 +167,7 @@ portal_render_start('Abrir chamado', [
             </div>
           </div>
 
-          <div class="p-ticket-layout" style="grid-template-columns:minmax(0,1fr) 320px">
+          <div class="p-ticket-layout">
             <div class="p-ticket-main">
               <form class="p-panel" method="post" action="./new-ticket.php" enctype="multipart/form-data">
                 <?= portal_csrf_input() ?>

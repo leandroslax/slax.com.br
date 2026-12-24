@@ -102,6 +102,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $slas = portal_fetch_all($pdo, 'SELECT * FROM sla_policies WHERE 1=1' . $policyScope . ' ORDER BY priority ASC, resolution_hours ASC');
 
+// Configuration also covers clients before their first ticket. CEO only.
+$policyClients = portal_is_ceo() ? array_column(portal_fetch_all($pdo,
+    "SELECT id,company_name FROM users WHERE account_type='client' AND is_active=1 ORDER BY company_name,id"
+), 'company_name', 'id') : [];
 portal_render_start('Políticas de SLA', [
     'app_shell' => true,
     'site_root' => '../..',
@@ -117,7 +121,8 @@ portal_render_start('Políticas de SLA', [
             </div>
           </div>
 
-          <div class="portal-two-column">
+          <div class="<?= portal_is_ceo() ? 'portal-two-column' : 'portal-readonly' ?>">
+            <?php if (portal_is_ceo()): ?>
             <section class="portal-section-card">
               <div class="portal-section-head">
                 <div>
@@ -131,8 +136,16 @@ portal_render_start('Políticas de SLA', [
                 <input type="hidden" name="sla_id" value="<?= portal_e((string) ($editing['id'] ?? 0)) ?>">
 
                 <label class="field">
-                  <span>Cliente por ID · vazio para padrão global</span>
-                  <input type="number" min="1" name="client_id" value="<?=portal_e($editing['client_id']??'')?>">
+                  <span>Cliente</span>
+                  <select name="client_id">
+                    <option value="">Global</option>
+                    <?php if (isset($editing['client_id']) && !isset($policyClients[$editing['client_id']])): ?>
+                      <option selected value="<?= (int)$editing['client_id'] ?>">Cliente indisponível</option>
+                    <?php endif ?>
+                    <?php foreach ($policyClients as $id=>$company): ?>
+                      <option value="<?= (int)$id ?>" <?= (int)($editing['client_id']??0)===(int)$id?'selected':'' ?>><?= portal_e($company) ?></option>
+                    <?php endforeach ?>
+                  </select>
                 </label>
                 <label class="field">
                   <span>Calendário JSON · segunda = 1, feriados AAAA-MM-DD</span>
@@ -180,6 +193,7 @@ portal_render_start('Políticas de SLA', [
                 </div>
               </form>
             </section>
+            <?php else: ?><p>Consulta das políticas globais de SLA.</p><?php endif ?>
 
             <section class="portal-section-card">
               <div class="portal-section-head">
@@ -189,8 +203,7 @@ portal_render_start('Políticas de SLA', [
                 </div>
               </div>
 
-              <div class="portal-table-wrap">
-                <div class="p-table-scroll">
+              <div class="portal-table-wrap" tabindex="0">
                 <table class="portal-table p-slas-table">
                   <thead>
                     <tr>
@@ -198,14 +211,18 @@ portal_render_start('Políticas de SLA', [
                       <th>Resposta</th>
                       <th>Resolução</th>
                       <th>Status</th>
-                      <th></th>
+                      <?php if (portal_is_ceo()): ?><th>Ações</th><?php endif ?>
                     </tr>
                   </thead>
                   <tbody>
                     <?php foreach ($slas as $sla): ?>
                       <tr>
                         <td>
-                          <strong><?= portal_e($sla['name']) ?> · <?=portal_e($sla['client_id']??'Global')?></strong>
+                          <strong><?= portal_e($sla['name']) ?> · <?=portal_e(isset($sla['client_id'])?($policyClients[$sla['client_id']]??'Cliente indisponível'):'Global')?></strong>
+                          <div><?= portal_e(portal_priorities()[$sla['priority']] ?? $sla['priority']) ?></div>
+                          <?php if (!portal_is_ceo()): ?>
+                            <details><summary>Calendário</summary><?= portal_e($sla['calendar_json'] ?? 'Padrão') ?></details>
+                          <?php endif ?>
                           <?php if ((int) $sla['is_default'] === 1): ?>
                             <div class="portal-muted">Padrão</div>
                           <?php endif; ?>
@@ -213,12 +230,11 @@ portal_render_start('Políticas de SLA', [
                         <td><?= (int) $sla['response_hours'] ?>h</td>
                         <td><?= (int) $sla['resolution_hours'] ?>h</td>
                         <td><span class="portal-badge status-<?= (int) $sla['is_active'] === 1 ? 'open' : 'closed' ?>"><?= (int) $sla['is_active'] === 1 ? 'Ativo' : 'Inativo' ?></span></td>
-                        <td><a class="button tertiary" href="./slas.php?edit=<?= portal_e((string) $sla['id']) ?>">Editar</a></td>
+                        <?php if (portal_is_ceo()): ?><td><a class="button tertiary" href="./slas.php?edit=<?= portal_e((string) $sla['id']) ?>">Editar</a></td><?php endif ?>
                       </tr>
                     <?php endforeach; ?>
                   </tbody>
                 </table>
-                </div>
               </div>
             </section>
           </div>

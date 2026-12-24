@@ -166,6 +166,8 @@ foreach ($counts as $row) {
 }
 
 /* ── Listas auxiliares ───────────────────────────────────────────────────── */
+$filterTechnicians = portal_filter_people($pdo,'technician');
+// Assignment targets have a separate policy from the ticket filters.
 $analysts = portal_fetch_all(
     $pdo,
     "SELECT id, full_name, role FROM users WHERE account_type = 'admin' AND is_active = 1 ORDER BY full_name"
@@ -323,7 +325,7 @@ if ($filterSla !== '') {
 if ($filterAnalyst !== '') {
     $analystName = $filterAnalyst === '__none__'
         ? 'Sem atendente'
-        : (array_values(array_filter($analysts, static fn($a) => (string) $a['id'] === $filterAnalyst))[0]['full_name'] ?? $filterAnalyst);
+        : ($filterTechnicians[$filterAnalyst] ?? 'Seleção indisponível');
     $activeFilters['analyst'] = ['label' => 'Responsável: ' . $analystName];
 }
 if ($filterTag !== '') {
@@ -368,7 +370,7 @@ portal_render_start('Chamados', [
 
           <?php
             $scopeRole = portal_user_role();
-            $scopeCategories = portal_user_team_categories();
+            $scopeCategories = array_map(static fn($key) => portal_categories()[$key] ?? $key, portal_user_team_categories());
             if (in_array($scopeRole, ['analyst', 'manager', 'coordinator'], true)):
           ?>
           <div class="p-scope-note">
@@ -443,8 +445,8 @@ portal_render_start('Chamados', [
                 <select name="analyst">
                   <option value="">Todos</option>
                   <option value="__none__" <?= $filterAnalyst === '__none__' ? 'selected' : '' ?>>Sem responsável</option>
-                  <?php foreach ($analysts as $analyst): ?>
-                    <option value="<?= (int) $analyst['id'] ?>" <?= $filterAnalyst === (string) $analyst['id'] ? 'selected' : '' ?>><?= portal_e($analyst['full_name']) ?></option>
+                  <?php foreach ($filterTechnicians as $id=>$name): ?>
+                    <option value="<?= (int)$id ?>" <?= $filterAnalyst === (string)$id ? 'selected' : '' ?>><?= portal_e($name) ?></option>
                   <?php endforeach; ?>
                 </select>
               </label>
@@ -524,7 +526,7 @@ portal_render_start('Chamados', [
                     $grouped[(string) $ticket['status']][] = $ticket;
                 }
               ?>
-              <div class="p-kanban">
+              <div class="p-kanban" tabindex="0" role="region" aria-label="Quadro de chamados">
                 <?php foreach ($kanbanColumns as $statusKey => $column): ?>
                   <?php $items = $grouped[$statusKey] ?? []; ?>
                   <section class="p-kanban-col" style="--tone: <?= portal_e($column['tone']) ?>">

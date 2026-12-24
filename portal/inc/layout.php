@@ -66,7 +66,10 @@ function portal_nav_items(bool $isAdmin, string $portalRoot): array
             ['href' => $portalRoot . '/admin/projects.php',     'label' => 'Projetos',         'icon' => 'briefcase', 'group' => 'Gestão'],
             ['href' => $portalRoot . '/admin/slas.php',         'label' => 'SLAs',             'icon' => 'timer',     'group' => 'Gestão'],
             ['href' => $portalRoot . '/admin/reports.php',      'label' => 'Indicadores',      'icon' => 'chart',     'group' => 'Gestão'],
-            ['href' => $portalRoot . '/admin/conhecimento.php', 'label' => 'Conhecimento',     'icon' => 'book',      'group' => 'Conhecimento'],
+            ['href' => $portalRoot . '/admin/time-report.php', 'label' => 'Horas', 'icon' => 'timer', 'group' => 'Gestão'],
+            ...(portal_admin_route_allowed('conhecimento.php','GET') ? [
+                ['href' => $portalRoot . '/admin/conhecimento.php', 'label' => 'Conhecimento',     'icon' => 'book',      'group' => 'Conhecimento'],
+            ] : []),
         ];
     }
 
@@ -171,7 +174,7 @@ function portal_render_start(string $title, array $context = []): void
     <link rel="apple-touch-icon" href="<?= portal_e($siteRoot) ?>/favicon-slax.png?v=2">
     <link rel="stylesheet" href="<?= portal_e($siteRoot) ?>/styles.css?v=20261112b">
     <link rel="stylesheet" href="<?= portal_e($portalRoot) ?>/portal.css?v=20261112">
-    <link rel="stylesheet" href="<?= portal_e($portalRoot) ?>/portal-v2.css?v=20261112">
+    <link rel="stylesheet" href="<?= portal_e($portalRoot) ?>/portal-v2.css?v=20261224ui">
     <script>
       document.documentElement.classList.add("portal-v2");
     </script>
@@ -266,12 +269,12 @@ function portal_render_start(string $title, array $context = []): void
 
           <form class="portal-global-search" method="get" action="<?= portal_e($portalRoot) ?>/search.php" role="search">
             <?= portal_nav_icon('search') ?>
-            <input type="search" name="q" value="<?= portal_e($searchTerm) ?>" placeholder="Buscar chamados, clientes, conhecimento…" aria-label="Busca global" autocomplete="off" data-portal-search>
+            <input type="search" name="q" value="<?= portal_e($searchTerm) ?>" placeholder="Buscar no portal…" aria-label="Busca global" autocomplete="off" data-portal-search>
             <kbd>⌘K</kbd>
           </form>
 
           <div class="portal-topbar-actions">
-            <a class="portal-topbar-new" href="<?= portal_e($newTicketUrl) ?>">
+            <a class="portal-topbar-new" aria-label="Abrir chamado" href="<?= portal_e($newTicketUrl) ?>">
               <?= portal_nav_icon('plus') ?>
               <span><?= $isAdmin ? 'Novo chamado' : 'Abrir chamado' ?></span>
             </a>
@@ -335,8 +338,6 @@ function portal_render_start(string $title, array $context = []): void
                   <span><i>Perfil</i><strong><?= portal_e($userRole) ?></strong></span>
                   <?php if ($isClient): ?>
                     <span><i>Empresa</i><strong><?= portal_e($user['company_name'] ?? '—') ?></strong></span>
-                  <?php else: ?>
-                    <span><i>Ambiente</i><strong>Produção</strong></span>
                   <?php endif; ?>
                 </div>
                 <div class="portal-popover-actions">
@@ -416,7 +417,7 @@ function portal_render_end(bool $appShell = false): void
 <?php endif; ?>
 
     <script src="<?= portal_e($portalRoot) ?>/portal.js?v=20261224"></script>
-    <script src="<?= portal_e($portalRoot) ?>/portal-v2.js?v=20261112"></script>
+    <script src="<?= portal_e($portalRoot) ?>/portal-v2.js?v=20261224ui"></script>
   </body>
 </html>
 <?php

@@ -159,7 +159,7 @@ portal_render_start('Abrir chamado', [
             </div>
           </div>
 
-          <form class="p-ticket-layout" method="post" action="./new-ticket.php" style="grid-template-columns:minmax(0,1fr) 330px">
+          <form class="p-ticket-layout" method="post" action="./new-ticket.php">
             <?= portal_csrf_input() ?>
             <input type="hidden" name="request_key" value="<?= portal_e($key) ?>">
 
@@ -172,7 +172,7 @@ portal_render_start('Abrir chamado', [
                   </div>
                 </div>
 
-                <div class="portal-form-inline" style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+                <div class="portal-form-inline" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:12px">
                   <label class="field" style="grid-column:1/-1">
                     <span>Cliente *</span>
                     <select name="client_id" required>

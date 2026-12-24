@@ -51,12 +51,12 @@ portal_render_start('Entrar no portal', [
 
             <label class="field">
               <span>Email</span>
-              <input type="email" name="email" value="<?= portal_e($form['email']) ?>" placeholder="voce@empresa.com.br" required>
+              <input type="email" autocomplete="username" name="email" value="<?= portal_e($form['email']) ?>" placeholder="voce@empresa.com.br" required>
             </label>
 
             <label class="field">
               <span>Senha</span>
-              <input type="password" name="password" placeholder="Sua senha de acesso" required>
+              <input type="password" autocomplete="current-password" name="password" placeholder="Sua senha de acesso" required>
             </label>
 
             <button class="button primary" type="submit">Entrar no portal</button>

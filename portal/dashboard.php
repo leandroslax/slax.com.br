@@ -102,10 +102,7 @@ portal_render_start('Visão geral', [
     'active'      => './dashboard.php',
     'user'        => $user,
 ]);
-report_view($report,'dashboard');
 ?>
-          <h2>Operação atual · visão geral sem filtros de período</h2>
-
           <div class="portal-page-head">
             <div>
               <p class="eyebrow">Portal do cliente</p>
@@ -117,6 +114,8 @@ report_view($report,'dashboard');
               <a class="button primary"   href="./new-ticket.php">Abrir chamado</a>
             </div>
           </div>
+          <?php report_view($report,'dashboard'); ?>
+          <h2 class="p-live-heading">Operação atual <small>Sem filtros de período</small></h2>
 
           <?php if ($needAction !== []): ?>
           <div class="dash-action-banner">
@@ -209,7 +208,7 @@ report_view($report,'dashboard');
                 </div>
                 <a class="button secondary" href="./tickets.php">Ver todos</a>
               </div>
-              <div class="portal-table-wrap">
+              <div class="portal-table-wrap" tabindex="0">
                 <table class="portal-table portal-table-ops">
                   <thead>
                     <tr>
@@ -227,10 +226,10 @@ report_view($report,'dashboard');
                     <?php foreach ($tickets as $ticket): ?>
                       <?php $timer = portal_sla_timer($ticket['sla_due_at'], $ticket['status']); ?>
                       <tr class="portal-ticket-row <?= ($timer['state'] ?? '') === 'overdue' ? 'is-overdue' : '' ?>"
-                          onclick="window.location='./ticket.php?id=<?= portal_e($ticket['public_id']) ?>'" style="cursor:pointer">
+                          data-row-link="./ticket.php?id=<?= rawurlencode($ticket['public_id']) ?>" style="cursor:pointer">
                         <td>
-                          <strong style="display:block;color:#173159"><?= portal_e($ticket['public_id']) ?></strong>
-                          <span style="color:#7988a3;font-size:.8rem"><?= portal_e(portal_excerpt($ticket['subject'], 50)) ?></span>
+                          <a style="display:block;color:#173159;font-weight:700" href="./ticket.php?id=<?= rawurlencode($ticket['public_id']) ?>"><?= portal_e($ticket['public_id']) ?></a>
+                          <span style="color:#465b70;font-size:.8rem"><?= portal_e(portal_excerpt($ticket['subject'], 50)) ?></span>
                         </td>
                         <td><span class="portal-badge priority-<?= portal_e($ticket['priority']) ?>"><?= portal_e(portal_badge_label(portal_priorities(), $ticket['priority'])) ?></span></td>
                         <td><span class="portal-badge status-<?= portal_e($ticket['status']) ?>"><?= portal_e(portal_status_short($ticket['status'])) ?></span></td>
@@ -241,7 +240,7 @@ report_view($report,'dashboard');
                             <?= portal_e($timer['label']) ?>
                           </span>
                         </td>
-                        <td style="white-space:nowrap;color:#9bb1c7;font-size:.8rem"><?= portal_e(portal_format_datetime($ticket['updated_at'])) ?></td>
+                        <td style="white-space:nowrap;color:#465b70;font-size:.8rem"><?= portal_e(portal_format_datetime($ticket['updated_at'])) ?></td>
                       </tr>
                     <?php endforeach; ?>
                   </tbody>
@@ -338,7 +337,7 @@ report_view($report,'dashboard');
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: .07em;
-  color: #7988a3;
+  color: #465b70;
   margin-bottom: 6px;
 }
 .dash-kpi-value {
@@ -351,7 +350,7 @@ report_view($report,'dashboard');
 }
 .dash-kpi-desc {
   font-size: .78rem;
-  color: #9bb1c7;
+  color: #465b70;
   margin: 0;
 }
 

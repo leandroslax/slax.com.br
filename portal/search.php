@@ -25,12 +25,12 @@ portal_render_start('Busca', [
             <div>
               <p class="eyebrow">Busca</p>
               <h1>Busca global</h1>
-              <p class="portal-muted">Encontre chamados, clientes e conhecimento operacional em um só lugar. Use <kbd style="font-family:var(--p-mono);font-size:.68rem;border:1px solid var(--p-line);border-radius:4px;padding:1px 5px;background:#fff">⌘K</kbd> em qualquer página.</p>
+              <p class="portal-muted">Pesquise nos módulos disponíveis para sua conta. Use <kbd style="font-family:var(--p-mono);font-size:.68rem;border:1px solid var(--p-line);border-radius:4px;padding:1px 5px;background:#fff">⌘K</kbd> em qualquer página.</p>
             </div>
           </div>
 
           <form class="p-search-form" method="get" action="./search.php" role="search">
-            <input type="search" name="q" value="<?= portal_e($term) ?>" placeholder="Digite um ID, assunto, cliente, email ou termo do conhecimento…" autofocus>
+            <input type="search" aria-label="Termo de busca" name="q" value="<?= portal_e($term) ?>" placeholder="Digite um número de chamado ou assunto…" autofocus>
             <button class="button primary" type="submit">Buscar</button>
           </form>
 
@@ -41,7 +41,7 @@ portal_render_start('Busca', [
                 <a class="p-chip" href="<?= portal_e($isAdmin ? './admin/tickets.php' : './tickets.php') ?>">Chamados</a>
                 <?php if ($isAdmin): ?>
                   <?php if (portal_can_register_clients()): ?><a class="p-chip" href="./admin/clients.php">Clientes</a><?php endif; ?>
-                  <a class="p-chip" href="./admin/conhecimento.php">Base de conhecimento</a>
+                  <?php if (portal_admin_route_allowed('conhecimento.php','GET')): ?><a class="p-chip" href="./admin/conhecimento.php">Base de conhecimento</a><?php endif ?>
                   <a class="p-chip" href="./admin/reports.php">Indicadores</a>
                 <?php else: ?>
                   <a class="p-chip" href="./new-ticket.php">Abrir chamado</a>

@@ -5,7 +5,17 @@ require __DIR__ . '/../inc/bootstrap.php';
 
 $user = portal_require_admin();
 portal_authorize(portal_admin_route_allowed(basename(__FILE__), $_SERVER['REQUEST_METHOD'] ?? 'GET'));
-$projects = portal_mock_projects();
+$filters = [];
+foreach (['code','from','to','q'] as $key) {
+    $filters[$key] = is_string($_GET[$key] ?? null) ? trim($_GET[$key]) : '';
+}
+$projects = array_filter(portal_mock_projects(), static function (array $project) use ($filters): bool {
+    $text = implode(' ', [$project['name'], $project['category'], $project['client'], $project['next_milestone']]);
+    return ($filters['code'] === '' || stripos($project['code'], $filters['code']) !== false)
+        && ($filters['q'] === '' || mb_stripos($text, $filters['q']) !== false)
+        && ($filters['from'] === '' || $project['start_date'] >= $filters['from'])
+        && ($filters['to'] === '' || $project['end_date'] <= $filters['to']);
+});
 $metrics = portal_project_metrics($projects);
 $frameworkLabels = portal_project_frameworks();
 $statusLabels = portal_project_statuses();
@@ -22,12 +32,12 @@ portal_render_start('Projetos', [
           <div class="portal-page-head">
             <div>
               <p class="eyebrow">Projetos</p>
-              <h1>Portfólio de delivery para DBA, dados, cloud e IA aplicada.</h1>
-              <p class="portal-muted">Projetos estruturados por método, governança, progresso e risco — com linguagem mais próxima de uma operação real de tecnologia.</p>
+              <h1>Portfólio de projetos</h1>
+              <p class="portal-muted">Projetos de demonstração. Acompanhe prazos, entregas e riscos.</p>
             </div>
             <div class="portal-page-actions">
               <a class="button secondary" href="./agenda.php">Ver agenda</a>
-              <a class="button primary" href="./projects.php">Novo projeto</a>
+              <a class="button primary" href="#filtros">Filtrar projetos</a>
             </div>
           </div>
 
@@ -59,26 +69,21 @@ portal_render_start('Projetos', [
             </div>
           </div>
 
-          <div class="portal-project-toolbar portal-section-card">
+          <form id="filtros" class="portal-project-toolbar portal-section-card" method="get">
             <div class="portal-project-toolbar-grid">
-              <label class="field">
-                <span>Código</span>
-                <input type="text" value="PRJ" placeholder="Buscar por código">
-              </label>
-              <label class="field">
-                <span>Período previsto início</span>
-                <input type="text" value="<?= portal_e(date('d/m/Y')) ?>" placeholder="DD/MM/AAAA">
-              </label>
-              <label class="field">
-                <span>Período previsto término</span>
-                <input type="text" value="<?= portal_e(date('d/m/Y', strtotime('+60 days'))) ?>" placeholder="DD/MM/AAAA">
-              </label>
-              <label class="field">
-                <span>Descrição</span>
-                <input type="text" placeholder="Buscar por descrição, cliente ou milestone">
-              </label>
+              <?php foreach (['code'=>'Código','from'=>'Início a partir de','to'=>'Término até','q'=>'Projeto, cliente ou marco'] as $key=>$label): ?>
+                <label class="field">
+                  <span><?= portal_e($label) ?></span>
+                  <input type="<?= in_array($key,['from','to'],true)?'date':'search' ?>" name="<?= $key ?>" value="<?= portal_e($filters[$key]) ?>">
+                </label>
+              <?php endforeach ?>
             </div>
-          </div>
+            <div class="portal-form-actions">
+              <button class="button primary">Aplicar filtros</button>
+              <a class="button secondary" href="./projects.php">Limpar</a>
+            </div>
+          </form>
+          <?php if (!$projects): ?><p role="status">Nenhum projeto encontrado para esses filtros.</p><?php endif ?>
 
           <div class="portal-project-list">
             <?php foreach ($projects as $project): ?>
@@ -112,8 +117,8 @@ portal_render_start('Projetos', [
 
                     <div class="portal-project-meta">
                       <div><span>Cliente</span><strong><?= portal_e($project['client']) ?></strong></div>
-                      <div><span>Owner</span><strong><?= portal_e($project['owner']) ?></strong></div>
-                      <div><span>Delivery lead</span><strong><?= portal_e($project['delivery_lead']) ?></strong></div>
+                      <div><span>Responsável</span><strong><?= portal_e($project['owner']) ?></strong></div>
+                      <div><span>Líder de entrega</span><strong><?= portal_e($project['delivery_lead']) ?></strong></div>
                       <div><span>Saúde</span><strong><?= portal_e($healthLabels[$project['health']] ?? $project['health']) ?></strong></div>
                     </div>
                   </div>
@@ -159,7 +164,7 @@ portal_render_start('Projetos', [
                   <div class="portal-project-actions">
                     <a class="button secondary" href="./agenda.php">Ver agenda</a>
                     <a class="button secondary" href="./project.php?code=<?= portal_e(urlencode((string) $project['code'])) ?>">Ver detalhes</a>
-                    <a class="button primary" href="./project.php?code=<?= portal_e(urlencode((string) $project['code'])) ?>">Abrir plano</a>
+                    <a class="button primary" href="./project.php?code=<?= portal_e(urlencode((string) $project['code'])) ?>#plano">Abrir plano</a>
                   </div>
                 </div>
               </article>

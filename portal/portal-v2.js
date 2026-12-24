@@ -17,6 +17,7 @@
     const desktopToggle = $("[data-portal-sidebar-toggle]");
     const mobileToggle = $("[data-portal-menu-toggle]");
     const scrim = $("[data-portal-scrim]");
+    const main = $(".portal-shell-main", shell);
     const storageKey = "slax-portal-sidebar-collapsed";
 
     try {
@@ -46,11 +47,16 @@
       shell.classList.add("is-sidebar-open");
       if (scrim) scrim.hidden = false;
       if (mobileToggle) mobileToggle.setAttribute("aria-expanded", "true");
+      if (main) main.inert = true;
+      desktopToggle?.focus();
       document.body.style.overflow = "hidden";
     }
 
     function closeMobile() {
+      if (!shell.classList.contains("is-sidebar-open")) return;
       shell.classList.remove("is-sidebar-open");
+      if (main) main.inert = false;
+      if (isMobile()) mobileToggle?.focus();
       if (scrim) scrim.hidden = true;
       if (mobileToggle) mobileToggle.setAttribute("aria-expanded", "false");
       document.body.style.overflow = "";
@@ -104,6 +110,7 @@
     document.addEventListener("keydown", (event) => {
       if (event.key !== "Escape") return;
       popovers.forEach((popover) => {
+        if (popover.open && popover.contains(document.activeElement)) $("summary", popover)?.focus();
         popover.open = false;
       });
     });
@@ -118,7 +125,7 @@
       const isShortcut = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k";
       const isSlash = event.key === "/" && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && !document.activeElement.isContentEditable;
 
-      if (isShortcut || isSlash) {
+      if ((isShortcut || isSlash) && input.getClientRects().length) {
         event.preventDefault();
         input.focus();
         input.select();
@@ -138,6 +145,14 @@
 
   /* ── Fila: seleção em massa e navegação por linha ─────────────────────── */
   (function initTicketTable() {
+    $$("[data-row-link]").forEach((row) => {
+      row.addEventListener("click", (event) => {
+        if (event.target.closest("a, button, input, select, label, textarea")) return;
+        const href = row.getAttribute("data-row-link");
+        if (href) window.location.href = href;
+      });
+    });
+
     const table = $("[data-bulk-table]");
     if (!table) return;
 
@@ -205,14 +220,6 @@
         }
       });
     }
-
-    $$("[data-row-link]").forEach((row) => {
-      row.addEventListener("click", (event) => {
-        if (event.target.closest("a, button, input, select, label, textarea")) return;
-        const href = row.getAttribute("data-row-link");
-        if (href) window.location.href = href;
-      });
-    });
 
     sync();
   })();

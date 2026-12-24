@@ -166,7 +166,7 @@ portal_render_start('Clientes e acessos', [
           <div class="portal-page-head">
             <div>
               <p class="eyebrow">Gestão de acessos</p>
-              <h1>Clientes, administradores e credenciais do portal.</h1>
+              <h1><?= portal_is_ceo() ? 'Clientes e administradores' : 'Clientes' ?></h1>
               <p class="portal-muted">Controle centralizado de quem acessa o portal, em qual papel e com qual empresa vinculada.</p>
             </div>
           </div>
@@ -304,8 +304,7 @@ portal_render_start('Clientes e acessos', [
                 </div>
               </div>
 
-              <div class="portal-table-wrap">
-                <div class="p-table-scroll">
+              <div class="portal-table-wrap" tabindex="0">
                 <table class="portal-table p-clients-table">
                   <thead>
                     <tr>
@@ -348,7 +347,6 @@ portal_render_start('Clientes e acessos', [
                     <?php endforeach; ?>
                   </tbody>
                 </table>
-              </div>
               </div>
             </section>
           </div>

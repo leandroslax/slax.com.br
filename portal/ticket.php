@@ -238,22 +238,8 @@ try {
             portal_chat_messages($pdo, (int) $chatThread['id'])
         );
     }
-} catch (Throwable $exception) {
-    $schema = portal_schema_status($pdo);
-    $missingChatTables = array_values(array_filter(
-        $schema['missing'] ?? [],
-        static fn(string $table): bool => in_array($table, ['chat_threads', 'chat_messages', 'chat_message_attachments'], true)
-    ));
-    $missingChatColumns = array_values(array_filter(
-        $schema['missing_columns'] ?? [],
-        static fn(string $column): bool => str_starts_with($column, 'chat_threads.') || str_starts_with($column, 'chat_messages.') || str_starts_with($column, 'chat_message_attachments.')
-    ));
-
-    if ($missingChatTables !== [] || $missingChatColumns !== []) {
-        $chatIssueMessage = 'O banco do portal ainda está sem as migrações do chat por chamado. Execute as migrações 20260429_ticket_scoped_chat.sql e 20260430_chat_read_and_attachments.sql no phpMyAdmin da Hostinger.';
-    } else {
-        $chatIssueMessage = 'O canal de chat deste chamado não pôde ser iniciado agora. Se o problema persistir, valide as migrações do portal e a configuração do banco.';
-    }
+} catch (Throwable) {
+    $chatIssueMessage = 'Não foi possível abrir a conversa. Tente novamente mais tarde.';
 }
 
 portal_render_start('Detalhe do chamado', [
