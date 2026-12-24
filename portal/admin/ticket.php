@@ -360,6 +360,15 @@ portal_render_start('Chamado ' . $ticket['public_id'], [
               <div class="p-ticket-title">
                 <span class="p-ticket-id"><?= portal_e($ticket['public_id']) ?></span>
                 <h1><?= portal_e($ticket['subject']) ?></h1>
+                <?php if (($config['zabbix']['mode']??'')==='synthetic-only'):
+                  $signals=portal_fetch_all($pdo,'SELECT e.instance,e.event_id,e.phase,e.severity,e.received
+                    FROM zbx_event e JOIN zbx_source z ON z.instance=e.instance
+                    WHERE e.ticket_id=? AND z.client_id=? ORDER BY e.id',[$ticket['id'],$ticket['user_id']]);
+                  foreach ($signals as $signal): ?>
+                    <p>Zabbix · <?= portal_e(implode(' · ', $signal)) ?></p>
+                  <?php endforeach; if ($signals): ?>
+                    <small>Ordem de recebimento. RECOVERY exige conferência humana e não encerra o chamado.</small>
+                  <?php endif; endif; ?>
                 <span class="portal-badge status-<?= portal_e($ticket['status']) ?>"><?= portal_e(portal_ticket_status_label($ticket)) ?></span>
                 <span class="portal-badge priority-<?= portal_e($ticket['priority']) ?>"><?= portal_e(portal_priorities()[$ticket['priority']] ?? $ticket['priority']) ?></span>
               </div>

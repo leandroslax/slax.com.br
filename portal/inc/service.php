@@ -105,7 +105,7 @@ function service_event(PDO $db,int $id,string $kind,string $value,?int $actor,?s
         VALUES (?,?,?,?,?,COALESCE(?,NOW()))',[$id,$kind,$value,$actor,$reason,$at]);
 }
 
-function service_snapshot(PDO $db,int $id,array $policy,string $created,string $source,int $actor): void
+function service_snapshot(PDO $db,int $id,array $policy,string $created,string $source,?int $actor): void
 {
     portal_execute($db,'INSERT INTO service_snapshot(ticket_id,source,policy_json,response_due,resolution_due) VALUES (?,?,?,?,?)',
         [$id,$source,json_encode($policy,JSON_THROW_ON_ERROR),service_deadline($policy,$created,'response'),service_deadline($policy,$created)]);

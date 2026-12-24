@@ -175,6 +175,23 @@ report_view($report,'dashboard');
             <div>
               <p class="eyebrow">Atendimento</p>
               <h1>Visão geral da operação</h1>
+              <?php if (portal_is_ceo() && ($config['zabbix']['mode']??'')==='synthetic-only'): ?>
+                <details>
+                  <summary>Zabbix · integrações sintéticas</summary>
+                  <?php foreach (portal_fetch_all($pdo,"SELECT z.instance,z.client_id,z.issued,z.revoked,
+                      (SELECT COUNT(*) FROM zbx_event e WHERE e.instance=z.instance AND e.ticket_id IS NULL) AS pending
+                      FROM zbx_source z ORDER BY z.instance") as $integration): ?>
+                    <p><?= portal_e($integration['instance']) ?> · cliente #<?= (int)$integration['client_id'] ?>
+                      · emitida <?= portal_e($integration['issued']) ?>
+                      · <?= $integration['revoked'] ? 'revogada '.portal_e($integration['revoked']) : 'ativa' ?>
+                      · recuperações sem problema <?= (int)$integration['pending'] ?></p>
+                  <?php endforeach; ?>
+                  <?php foreach (portal_fetch_all($pdo,"SELECT instance,problem_id,received FROM zbx_event
+                      WHERE ticket_id IS NULL ORDER BY id LIMIT 20") as $pending): ?>
+                    <p>RECOVERY aguardando PROBLEM · <?= portal_e(implode(' · ', $pending)) ?></p>
+                  <?php endforeach; ?>
+                </details>
+              <?php endif; ?>
               <p class="portal-muted">A fila, os SLAs e o ritmo do time em uma leitura só. Priorize o que está em risco e mantenha o cliente informado.</p>
             </div>
             <div class="portal-page-actions">

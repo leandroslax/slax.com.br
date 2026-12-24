@@ -68,7 +68,7 @@ function report_view(array $r,string $mode): void
     if ($screen && portal_is_admin()) $fields+=['client'=>'Cliente (ID)','technician'=>'Técnico (ID)'];
     $choices=['status'=>portal_statuses(),'category'=>portal_categories(),'priority'=>portal_priorities(),
         'queue'=>['assigned'=>'Atribuída','free'=>'Sem responsável'],
-        'source'=>['demo'=>'DEMO','portal'=>'Portal','internal'=>'Interno','email'=>'Email']];
+        'source'=>['demo'=>'DEMO','portal'=>'Portal','internal'=>'Interno','email'=>'Email','zabbix'=>'Zabbix']];
     $labels=['opened'=>'Abertos','resolved'=>'Resolvidos','closed'=>'Fechados','reopened'=>'Reabertos',
         'initial'=>'Fila inicial','final'=>'Fila final','net'=>'Saldo','overdue'=>'Vencidos','soon'=>'Até 2 h','paused'=>'Pausados','unknown'=>'Histórico parcial'];
     ?>
