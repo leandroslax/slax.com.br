@@ -6170,3 +6170,10 @@ body.portal-body :is(.p-message-att,.portal-attachment) {
 @media print {
   body.portal-body .portal-report-card .portal-table-wrap { overflow: visible; }
 }
+
+/* Period controls stay available without displacing dashboard indicators. */
+.p-report-controls { margin:16px 0; border:1px solid #dce4df; border-radius:10px; padding:12px; }
+.p-report-controls > summary { cursor:pointer; font-weight:700; color:#173e2a; padding:4px 0; }
+.p-report-controls[open] > summary { margin-bottom:16px; }
+.p-report-controls > summary:focus-visible { outline:3px solid #257b43; outline-offset:4px; border-radius:4px; }
+.p-report-selection { font-size:.85rem; color:#465b70; }

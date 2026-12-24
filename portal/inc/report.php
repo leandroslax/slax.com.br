@@ -109,6 +109,14 @@ function report_view(array $r,string $mode): void
     <p><?=portal_e($r['scope'])?> · <?=portal_e($r['from'])?> a <?=portal_e($r['to'])?> · Corte inclusivo <?=portal_e($r['cutoff'])?> (America/Sao_Paulo)
     <?php if (!$screen): ?><br><?=portal_e($r['filters']?http_build_query($r['filters'],'',' · '):'Todos os chamados autorizados')?><?php endif ?></p>
     <?php if ($screen): ?>
+    <?php if ($r['filters']): ?><p class="p-report-selection"><?php
+      $active=[];
+      foreach ($r['filters'] as $key=>$value) {
+          $active[]=$key==='reference'?'Referência DEMO':(($dimensions[$key]??'Filtro').': '.($choices[$key][$value]??'Seleção indisponível'));
+      }
+      echo portal_e(implode(' · ',$active));
+    ?></p><?php endif ?>
+    <?php if ($mode==='dashboard'): ?><details class="p-report-controls"><summary>Ajustar período, filtros e exportações</summary><?php endif ?>
     <form method="get">
     <?php foreach ($fields as $key=>$name): ?>
     <label><?=portal_e($name)?>
@@ -129,6 +137,7 @@ function report_view(array $r,string $mode): void
     <?php foreach (['screen'=>'Detalhar','pdf'=>'Baixar PDF','print'=>'Imprimir','download'=>'HTML offline','json'=>'JSON','csv'=>'CSV'] as $fmt=>$text): ?>
     <a class="button secondary" href="<?=portal_e($url.'?'.http_build_query($filters+['format'=>$fmt]))?>"><?=$text?></a>
     <?php endforeach ?></nav>
+    <?php if ($mode==='dashboard'): ?></details><?php endif ?>
     <?php endif ?>
     <div class="tiles">
     <?php foreach ($labels as $key=>$label): ?><article><?=$label?><b><?=$f[$key]??'N/D'?></b></article><?php endforeach ?>
