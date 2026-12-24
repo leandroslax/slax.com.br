@@ -1,3 +1,24 @@
+# Etapa 3 · checkpoint do revisor · 24/12/2026
+
+Base c6eeedaebb4920e94817c53533717d06b5769094; branch homolog/portal-stage1. Executor CLI encerrou; somente revisor ativo. Escopo Git exclusivo portal/. Produção e site institucional intocados.
+
+Revisão PHP/MariaDB executada em /home/ubuntu/slax-portal-stage3-review/source, runtime e regression separados da prévia ativa, redes Docker internal, sem portas ou egress, mail()=/bin/false. O candidato original permanece em /home/slax-codex/portal-stage3 e backups privados.
+
+PASS: lint PHP integral; 962 política; 74 autorização MariaDB; 3 migração de anexos; 669 HTTP incluindo A/B, seis perfis, sessão revogada, PDFs autenticados, CSRF, ciclo completo e concorrência de criação/chat/aprovação; 23 SMTP/IMAP GreenMail; testes PHP de calendário/DST/pausas/percentis/CSV/DEMO/histórico ausente; MariaDB seed 72/0, precedência/snapshot, EXPLAIN e outbox/retries/isolamento; duas filas mensais simultâneas resultam em um job e PDF recebido em GreenMail com hash idêntico; 8 SQLite/rotas e 4 SQLite/seed; JS syntax/chat; JPEG/PNG/GIF/WebP e nome legado longo preservados. Log privado regression/regression.log. Testes não são garantia de cobertura total.
+
+Correções do revisor: estado final do seed, data padrão primeiro dia, PDF real em serviço interno ReportLab 4.4.10 sem acesso ao DB, download autenticado format=pdf, PDF congelado na outbox e suporte a relatórios vazios, escala de gráficos/paginação, trilha transacional service_policy_audit antes/depois e teste HTTP, agregação por técnico/fila apenas interna. Uploads continuam imagens JPEG/PNG/GIF/WebP e TXT UTF-8; PDF/Office de usuário não foram adicionados.
+
+Seed persistente apenas no runtime de revisão: 72 DEMO, repetição 0, outubro/novembro/dezembro 24 cada; referência 01–24/12 às 10h São Paulo: backlog 32→48, 24 aberturas, 12 resoluções, 8 fechamentos, 4 reaberturas, 10 h, 24 vencidos e 12 pausados; resposta 15/20=75%, resolução 6/12=50%. Somente metas sintéticas; sem uptime ou satisfação inventados.
+
+Backup pré-publicação privado: /var/backups/slax-portal-stage1/stage3-release-20261224T152547Z (dump DB sintético, uploads, código c6eeeda, compose, vhost, rollback.py). Rollback de código preserva tabelas aditivas e dados; reconciliar novas escritas antes de restaurar dump. Nunca restaurar sobre mudanças novas automaticamente.
+
+PENDENTE NESTE CHECKPOINT: publicar/testar UI e HTTPS reais com gate preservado, seed no banco HML, gerar PDF final da HML e revisar todas páginas, sincronizar SHA final GitHub/Mac. A prévia pública ainda está na etapa 2. Atualização posterior substituirá este estado.
+
+Mensal: competência anterior completa, padrão dia 1 às 08h America/Sao_Paulo; configuração explícita por tenant e destinatário .test, prévia + assinatura exigidas antes da fila local. Outbox durável/idempotente, 3 tentativas e auditoria; SMTP real e cron NÃO instalados/ativados. Testes usam coletor e GreenMail interno. Preparação de produção, contratos, turnos noturnos/múltiplos, volume representativo, imutabilidade contra SQL privilegiado, retenção e recuperação após aceite SMTP/crash NÃO VALIDADOS. Não promover para produção.
+
+
+---
+
 # SLAX Service Desk — etapa 1, revisão local de autorização
 
 ## Checkpoint de 23/12/2026
@@ -88,3 +109,11 @@ Rollback de operador: sudo python3 /var/backups/slax-portal-stage1/stage2-releas
 Chrome real por HTTPS: cliente A autenticou, criou ticket EFEF6839-1304, recebeu confirmação e abriu modal; envio de mensagem renderizou uma vez, feedback Enviado e botão voltou habilitado. Mobile390x844 sem overflow horizontal. CEO autenticou em /portal/admin/index.php, encontrou o mesmo ticket na fila, leu mensagem do cliente e respondeu no chat; resposta renderizada uma vez. Fixtures permanecem identificadas como sintéticas para revisão do usuário. Capturas locais /private/tmp/slax-stage2-chat.jpg e slax-stage2-chat-mobile.jpg sem senhas.
 Smoke pelo DNS público do Mac: Basic Auth anônimo 401; cliente A/B e CEO final200 nas rotas esperadas; B negado404 ao ticket do smoke; oito caminhos sensíveis negados; raiz institucional 200. Não foi usado resolver forçado. SMTP/IMAP de integração somente GreenMail interno, mail() permanece /bin/false. Nenhuma alteração em produção/raiz institucional. SSH/CLI executor dedicado permanece ocioso.
 Aceite para homologação desta etapa atendido nos cenários descritos; não é garantia exaustiva nem aprovação de produção. Limitações: teste visual de teclado/leitor de tela completo não realizado; falha física de disco e crash após commit não injetados; notificações externas não enviadas; documentos só TXT, PDF/Office não suportados. As 469 checks HTTP exercitam corrida de criação/chat/aprovação e retries; isso não prova ausência de todas as corridas possíveis. Retenção de ledger, remetente verificado e entrega durável continuam backlog de produção.
+
+## Etapa 3 · candidato isolado de 24/12/2026
+
+Base confirmada c6eeedaebb4920e94817c53533717d06b5769094 em homolog/portal-stage1, inicialmente limpa. Continuação no mesmo worktree, executor único. Supervisor informou cópia intermediária privada em /var/backups/slax-portal-stage1/stage3-usage-checkpoint-20261224T150150Z, não consultada. Preservar também o estado final. .git somente leitura. Nenhum staging, commit, push, deploy, acesso ao runtime, credenciais, rede, correio, produção ou infraestrutura. Prévia segue etapa 2.
+
+Consultar STAGE3-BACKLOG.md para auditoria por linha, comandos, premissas, testes, aceite e rollback. Incluir no transporte os novos inc/{service,metrics,report,demo,monthly}.php, ops/stage3.php, sql/migrations/20261224_stage3.sql, tests/{stage3,stage3-db,stage3-http}.php, tests/stage3_offline.py e o backlog. Diff rastreado sozinho é insuficiente. Aplicar a migration antes do código em cópia descartável com backup. Rodar testes antes da seed. Seed esperada 72 e depois 0. Conferir admin/reports.php?reference=1&source=demo&format=print contra JSON com corte em 24/12/2026 10h São Paulo. Fila mensal inativa, somente ensaio local. Não instalar jobs nem habilitar SMTP.
+
+PASS local em 8 testes route_scope.py, 4 stage3_offline.py, node --check portal.js, node tests/chat-ui.js e git diff --check. **NOT VALIDATED** para PHP inclusive lint, MariaDB, migrations, concorrência, HTTP, GreenMail, coletor mensal, PDF, visual, navegador e HTTPS. Não há PDF gerado. Revisor integra em isolamento, verifica arquivo real antes de copiar ao Mac e executa smoke protegido antes de publicar. Só Dot envia um PDF ao usuário. Manter histórico e rollback das etapas anteriores. Sem aceite de produção.

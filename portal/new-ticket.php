@@ -53,9 +53,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $attachments = portal_store_uploaded_images('images');
             $ticketId = portal_public_id();
-            $sla = portal_default_sla($pdo, $form['priority']);
-            $createdAt = (new DateTimeImmutable())->format('Y-m-d H:i:s');
-            $dueAt = $sla !== null ? portal_due_at($createdAt, (int) $sla['resolution_hours']) : null;
+            $sla = service_policy($pdo, (int)$user['id'], $form['priority']);
+            $createdAt = service_stamp(time());
+            $dueAt = service_deadline($sla,$createdAt);
 
             portal_execute(
                 $pdo,
@@ -80,6 +80,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             );
 
             $ticketPk = (int) $pdo->lastInsertId();
+            service_snapshot($pdo,$ticketPk,$sla,$createdAt,'portal',(int)$user['id']);
 
             portal_execute(
                 $pdo,

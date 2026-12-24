@@ -21,7 +21,7 @@ $analysts = portal_fetch_all(
 
 $slas = portal_fetch_all(
     $pdo,
-    'SELECT id, name, priority, response_hours, resolution_hours FROM sla_policies WHERE is_active = 1 ORDER BY resolution_hours ASC'
+    'SELECT id, name, priority, response_hours, resolution_hours FROM sla_policies WHERE is_active = 1 AND client_id IS NULL ORDER BY resolution_hours ASC'
 );
 
 $key = $_SERVER['REQUEST_METHOD'] === 'POST' ? (string) ($_POST['request_key'] ?? '') : bin2hex(random_bytes(16));
@@ -71,20 +71,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->commit();
             portal_redirect('./ticket.php?id=' . urlencode($previous));
         }
-        $sla = null;
-        if ($form['sla_policy_id'] !== '') {
-            $sla = portal_fetch_one($pdo, 'SELECT * FROM sla_policies WHERE id = :id AND is_active = 1 LIMIT 1', ['id' => (int) $form['sla_policy_id']]);
-        }
-        if ($sla === null) {
-            $sla = portal_fetch_one(
-                $pdo,
-                'SELECT * FROM sla_policies WHERE priority = :priority AND is_active = 1 ORDER BY is_default DESC, id ASC LIMIT 1',
-                ['priority' => $form['priority']]
-            );
-        }
-
-        $now = date('Y-m-d H:i:s');
-        $dueAt = $sla !== null ? portal_due_at($now, (int) $sla['resolution_hours']) : null;
+        $sla = service_policy($pdo,(int)$client['id'],$form['priority'],(int)$form['sla_policy_id']);
+        $now = service_stamp(time());
+        $dueAt = service_deadline($sla,$now);
         $assignedTo = $form['assigned_to'] === '' ? null : (int) $form['assigned_to'];
         portal_authorize(portal_valid_assignee($pdo, $assignedTo));
         $publicId = portal_public_id();
@@ -108,7 +97,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'status' => 'open',
                 'environment' => $form['environment'] !== '' ? mb_substr($form['environment'], 0, 190) : null,
                 'description' => $form['description'],
-                'sla_policy_id' => $sla !== null ? (int) $sla['id'] : null,
+                'sla_policy_id' => $sla['id'],
                 'sla_due_at' => $dueAt,
                 'created_at' => $now,
                 'updated_at' => $now,
@@ -116,6 +105,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         );
 
         $ticketId = (int) $pdo->lastInsertId();
+        service_snapshot($pdo,$ticketId,$sla,$now,'internal',(int)$user['id']);
         portal_log_ticket_activity($pdo, $ticketId, (int) $user['id'], 'created', 'Chamado aberto pelo time de atendimento.');
 
         portal_finish_request($pdo, (int) $user['id'], $key, $publicId);
@@ -264,7 +254,7 @@ portal_render_start('Abrir chamado', [
                 <div class="p-side-card-head"><strong>Como funciona</strong></div>
                 <div class="p-props">
                   <div class="p-props-row"><span>1. Registro</span><strong>Chamado criado</strong></div>
-                  <div class="p-props-row"><span>2. Primeira resposta</span><strong>Dentro do SLA</strong></div>
+                  <div class="p-props-row"><span>2. Primeira resposta</span><strong>A medir</strong></div>
                   <div class="p-props-row"><span>3. Acompanhamento</span><strong>Portal + email</strong></div>
                   <div class="p-props-row"><span>4. Encerramento</span><strong>Validação do cliente</strong></div>
                 </div>
@@ -279,19 +269,4 @@ portal_render_start('Abrir chamado', [
             </aside>
           </form>
 
-<script>
-(function () {
-  var priority = document.getElementById('new-ticket-priority');
-  var sla = document.getElementById('new-ticket-sla');
-  if (!priority || !sla) return;
-
-  priority.addEventListener('change', function () {
-    if (sla.value !== '') return;
-    var match = Array.from(sla.options).find(function (option) {
-      return option.getAttribute('data-priority') === priority.value;
-    });
-    if (match) sla.value = match.value;
-  });
-})();
-</script>
 <?php portal_render_end(true); ?>

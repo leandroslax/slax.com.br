@@ -68,6 +68,7 @@ $row = portal_fetch_one($pdo, 'SELECT * FROM tickets WHERE user_id=:owner AND su
     ['owner'=>$stageOwner, 'subject'=>$create['subject']]);
 verify($row && $row['status']==='open' && $row['description']===$xss, 'ticket contents');
 $id = (int) $row['id'];
+verify($count("SELECT COUNT(*) FROM service_snapshot WHERE ticket_id=$id AND source='portal'")===1,'one snapshot');
 $detail = 'ticket.php?id='.$row['public_id'];
 $team = 'admin/'.$detail;
 $html = request($detail, $client)[1];
@@ -95,6 +96,12 @@ $privateName = $pdo->query("SELECT file_name FROM ticket_attachments WHERE ticke
 $html = request($detail,$client)[1];
 verify(str_contains($html,$public['message']) && !str_contains($html,$private['message']) && !str_contains($html,$privateName), 'only public reply');
 verify(request('download.php?file='.$privateName,$client)[0]===404, 'A private download denied');
+verify($count("SELECT COUNT(*) FROM service_event WHERE ticket_id=$id AND kind='response'")===1,'exclude notes and retries');
+$wait=['_csrf'=>$token,'action'=>'update_meta','status'=>'waiting_client'];
+verify(request($team,$ceo,$wait)[0]===403,'pause needs evidence');
+verify(request($team,$ceo,$wait+['pause_reason'=>'Test window','escalation'=>'Test lead'])[0]===302,'pause and escalation');
+verify($count("SELECT COUNT(*) FROM service_event WHERE ticket_id=$id AND kind='escalation'")===1,'audit');
+verify(!str_contains(request($detail,$client)[1],'Test lead'),'private escalation');
 $thread = $count("SELECT id FROM chat_threads WHERE ticket_id=$id");
 $api = 'chat-api.php';
 $read = "$api?action=messages&ticket_id=$id";
@@ -115,6 +122,7 @@ foreach (array_reverse($messages) as $msg) {
 verify($count("SELECT read_client_id FROM chat_threads WHERE id=$thread")===$messages[1]['id'], 'monotonic read position');
 $reply = ['action'=>'reply','message'=>'A reply','request_key'=>bin2hex(random_bytes(16))];
 verify(multipart_batch($detail,$sessions,$reply)===[302,302] && $count($comments)===4,'one A reply');
+verify($count("SELECT COUNT(*) FROM tickets WHERE id=$id AND status='in_progress' AND sla_due_at IS NOT NULL")===1,'resume on client chat');
 $approve = ['_csrf'=>$ct,'action'=>'approve_closure'];
 $resolve = ['_csrf'=>$token,'action'=>'update_meta','status'=>'resolved','closure_note'=>'Synthetic done'];
 verify(request($detail,$client,$approve)[0]===403, 'premature approval');
@@ -129,6 +137,7 @@ $codes = multipart_batch($detail,$sessions,['action'=>'approve_closure']);
 sort($codes);
 verify($codes===[302,403] && $count("SELECT COUNT(*) FROM tickets WHERE id=$id AND status='closed'")===1,'one approval');
 verify(request($detail,$client,['_csrf'=>$ct,'action'=>'reopen_ticket','reopen_reason'=>'Still affected'])[0]===302,'reopen');
+verify($count("SELECT COUNT(*) FROM tickets WHERE id=$id AND sla_due_at IS NULL")===1,'no invented second SLA');
 verify($count("SELECT COUNT(*) FROM tickets WHERE id=$id AND status='in_progress' AND closed_at IS NULL AND closure_due_at IS NULL")===1,'reopen state');
 verify(request($team,$ceo,$resolve)[0]===302,'second resolution');
 verify(request($detail,$client,['_csrf'=>$ct,'action'=>'reject_closure','rejection_reason'=>'Needs work'])[0]===302,'reject');

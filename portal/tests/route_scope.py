@@ -44,8 +44,26 @@ class RouteScope(unittest.TestCase):
         rows = self.db.execute(sql.replace("{$scopeSql}", self.scope),
                                {f"q{i}": "%match%" for i in range(1, 5)})
         self.assertEqual([r[0] for r in rows], ["T4", "T1"])
-        sql = query("admin/reports", r'"\s*(SELECT category, COUNT.*?ORDER BY qty DESC)\s*"')
-        self.assertEqual(dict(self.db.execute(sql.replace("{$scopeSql}", self.scope))), {"cloud": 1, "dba": 1})
+        self.db.executescript("""
+            ALTER TABLE tickets ADD COLUMN created_at;
+            UPDATE tickets SET created_at='2026-01-01';
+            CREATE TABLE service_snapshot(ticket_id,policy_json,source,response_due,resolution_due);
+            CREATE TABLE service_event(id,ticket_id,kind,happened,value_text,reason);
+            INSERT INTO service_event SELECT id,id,'status',created_at,'open',NULL FROM tickets;
+            UPDATE ticket_time_entries SET ended_at='2026-01-10',duration_minutes=30;
+        """)
+        code=source("inc/metrics")
+        base=query("inc/metrics",r'\$base="([^"]+)"')
+        where=query("inc/metrics",r'\$where="([^"]+)"')
+        queries=re.findall(r'\["(SELECT [^"]+)"',code)
+        self.assertEqual(len(queries),3)
+        for scope,expected in [(self.scope,[1,4]),(" AND t.user_id = :scope_uid",[2,3]),(" AND 1=0",[])]:
+            for index,sql in enumerate(queries):
+                self.assertIn("$where",sql)
+                sql=sql.replace("$base",base).replace("$where",where.replace("{$scopeSql}",scope))
+                args=dict(cut="2026-02-01",event_end="2026-02-01",start="2026-01-01",work_end="2026-02-01",scope_uid=2)
+                ids=[r[0] for r in self.db.execute(sql,args)]
+                self.assertEqual(ids, [i for i in expected if index!=2 or i<=2])
 
     def test_chat_direct_id_and_mismatched_owner(self):
         sql = query("inc/chat", r"function portal_chat_thread_by_id.*?'(SELECT .*?LIMIT 1)'")
@@ -67,7 +85,10 @@ class RouteScope(unittest.TestCase):
         for uid, expected in [(1, ["T4", "T1"]), (2, ["T3", "T2"])]:
             args = dict(q1="%", q2="%", q3="%", scope_uid=uid)
             self.assertEqual([r[0] for r in self.db.execute(sql, args)], expected)
-        self.assertEqual(source("meu-relatorio").count("FROM tickets WHERE user_id = :uid"), 4)
+        for route in ("dashboard","meu-relatorio","admin/index","admin/reports"):
+            self.assertIn("report_request($pdo)",source(route))
+            self.assertLess(source(route).index("portal_require_"),source(route).index("report_request"))
+        self.assertIn("portal_ticket_scope_sql()",source("inc/metrics"))
         self.assertIn("WHERE t.user_id = :user_id", source("time-report"))
 
     def test_billing_aggregates_only_visible_entries(self):
@@ -95,7 +116,7 @@ class RouteScope(unittest.TestCase):
         self.assertLess(code.index("portal_can_manage_account($accountType)"), code.index("UPDATE users"))
 
     def test_route_wiring(self):
-        for name in ("admin/reports", "admin/index", "admin/agenda"):
+        for name in ("admin/index", "admin/agenda"):
             queries = re.findall(r'"\s*(SELECT\s[^"]*?FROM tickets t[^"]*)",\s*\$scopeParams', source(name), re.S)
             self.assertGreater(len(queries), 0)
             self.assertEqual(len(queries), source(name).count("FROM tickets t"))

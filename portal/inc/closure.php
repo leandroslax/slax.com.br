@@ -139,6 +139,8 @@ function portal_request_ticket_closure(PDO $pdo, array $ticket, array $actor, st
             'body' => 'Encerramento enviado para aprovação do cliente com prazo automático de 3 horas.',
         ]
     );
+    service_message($pdo,(int)$ticket['id'],$actor,'closure');
+    service_change($pdo,(int)$ticket['id'],'resolved',(int)$actor['id']);
 }
 
 function portal_approve_ticket_closure(PDO $pdo, array $ticket, array $actor): void
@@ -167,6 +169,7 @@ function portal_approve_ticket_closure(PDO $pdo, array $ticket, array $actor): v
             'body' => 'Cliente aprovou o encerramento do chamado.',
         ]
     );
+    service_change($pdo,(int)$ticket['id'],'closed',(int)$actor['id']);
 }
 
 function portal_reject_ticket_closure(PDO $pdo, array $ticket, array $actor, string $reason): void
@@ -201,6 +204,7 @@ function portal_reject_ticket_closure(PDO $pdo, array $ticket, array $actor, str
             'body' => "Cliente não aprovou o encerramento:\n\n" . $body,
         ]
     );
+    service_change($pdo,(int)$ticket['id'],'in_progress',(int)$actor['id']);
 }
 
 function portal_auto_close_due_tickets(PDO $pdo, array $mailConfig = []): int
@@ -241,6 +245,7 @@ function portal_auto_close_due_tickets(PDO $pdo, array $mailConfig = []): int
                 ]
             );
 
+            service_change($pdo,(int)$ticket['id'],'closed',null);
             $pdo->commit();
             $closed++;
         } catch (Throwable $error) {

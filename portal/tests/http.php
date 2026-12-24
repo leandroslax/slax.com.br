@@ -23,6 +23,7 @@ foreach([0,1] as $internal){$pdo->prepare('INSERT INTO ticket_comments(ticket_id
 $anon=[];verify(request('download.php?file='.urlencode($files[0]),$anon)[0]===302,'anonymous attachment denied');
 foreach($users as $role=>$id){$cookies=[];[$status,$body]=request('login.php',$cookies);verify($status===200,'login GET '.$role);$token=csrf($body);verify($token!=='','login CSRF '.$role);verify(request('login.php',$cookies,['email'=>$tag.'-'.$role.'@example.test','password'=>$password,'_csrf'=>$token])[0]===302,'login POST '.$role);
 $client=str_starts_with($role,'client');$base=$client?'ticket.php?id=':'admin/ticket.php?id=';$expectedA=$role!=='clientB';$expectedB=in_array($role,['clientB','ceo','support','commercial'],true);
+require __DIR__.'/stage3-http.php';
 foreach(['A'=>$expectedA,'B'=>$expectedB] as $letter=>$allowed){[$status,$body]=request($base.$tag.$letter,$cookies);verify($status===($allowed?200:404),'detail '.$role.' '.$letter.' status '.$status);if($role==='clientA'){verify(!str_contains($body,$tag.'-NOTE-1'),'internal note hidden');}if($allowed){$negative=request($base.$tag.$letter,$cookies,['action'=>'reply','message'=>'SYNTHETIC']);verify($negative[0]===403,'ticket CSRF '.$role.$letter.' got '.$negative[0].' body '.substr(strip_tags($negative[1]),0,100));$token=csrf($body);verify(request($base.$tag.$letter,$cookies,['action'=>'unknown','_csrf'=>$token])[0]===403,'unknown action '.$role.$letter);}}
 foreach($files as $i=>$filename){[$status]=request('download.php?file='.$filename,$cookies);$allowed=$expectedA&&(!$client||$i===0);verify($status===($allowed?200:404),'download '.$role.' internal='.$i.' status='.$status);}
 verify(request('download.php?file=..%2Finc%2Fconfig.php',$cookies)[0]===404,'download traversal '.$role);
@@ -57,6 +58,7 @@ verify(request($url,$ceo,['action'=>'update_meta','status'=>'resolved','priority
 verify(request('ticket.php?id='.$tag.'A',$client,['action'=>'approve_closure','_csrf'=>$ct])[0]===302,'client approves');verify($pdo->query('SELECT status FROM tickets WHERE id='.$tickets['A'])->fetchColumn()==='closed','ticket closed');
 verify(request('ticket.php?id='.$tag.'A',$client,['action'=>'reopen_ticket','reopen_reason'=>'SYNTHETIC REOPEN','_csrf'=>$ct])[0]===302,'client reopens');verify($pdo->query('SELECT status FROM tickets WHERE id='.$tickets['A'])->fetchColumn()==='in_progress','ticket reopened');
 $audit=portal_fetch_one($pdo,'SELECT * FROM security_audit WHERE resource_id=:id',['id'=>$access]);verify($audit!==null&&!str_contains(json_encode($audit),$secret),'sanitized audit');
+require __DIR__.'/stage3-policy-http.php';
 require __DIR__.'/stage2-http.php';
 echo "PASS $checks HTTP checks: A/B, six roles, detail/list/search/reports, CSRF, internal notes, private images, traversal, explicit reveal/audit and session revocation.\n";
 }finally{

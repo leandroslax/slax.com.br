@@ -439,7 +439,7 @@ function portal_sla_timer(?string $dueAt, string $status): array
 {
     if ($dueAt === null || $dueAt === '') {
         return [
-            'label' => 'Sem SLA',
+            'label' => 'Sem prazo ativo',
             'state' => 'none',
             'seconds' => null,
         ];
@@ -458,7 +458,7 @@ function portal_sla_timer(?string $dueAt, string $status): array
         $deadline = new DateTimeImmutable($dueAt);
     } catch (Throwable $exception) {
         return [
-            'label' => 'Sem SLA',
+            'label' => 'Sem prazo ativo',
             'state' => 'none',
             'seconds' => null,
         ];

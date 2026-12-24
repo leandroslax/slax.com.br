@@ -73,6 +73,7 @@ function portal_record_reply(PDO $pdo, array $ticket, array $user, string $messa
         $comment = (int) $pdo->lastInsertId();
         portal_save_attachments($pdo, $id, $comment, $actor, $files);
         portal_execute($pdo, 'UPDATE tickets SET updated_at=NOW() WHERE id=:id', ['id' => $id]);
+        if (!$internal) service_message($pdo,$id,$user,'portal');
         portal_log_ticket_activity($pdo, $id, $actor, $internal ? 'internal_note' : 'public_reply',
             $internal ? 'Nota interna adicionada.' : 'Resposta pública registrada.');
         portal_finish_request($pdo, $actor, $key, (string) $comment);

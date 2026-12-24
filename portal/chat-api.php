@@ -106,6 +106,7 @@ try {
         }
         $id = portal_chat_send_message($pdo, $threadId, $user, $message !== '' ? $message : 'Arquivo anexado.');
         portal_chat_save_attachments($pdo, $id, $actor, $attachments);
+        service_message($pdo,(int)$locked['id'],$user,'chat');
         portal_finish_request($pdo, $actor, $key, (string) $id);
     } else {
         $id = (int) $previous;

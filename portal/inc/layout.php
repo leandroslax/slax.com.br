@@ -166,9 +166,6 @@ function portal_render_start(string $title, array $context = []): void
     <meta name="description" content="<?= $description ?>">
     <meta name="color-scheme" content="light">
     <meta name="theme-color" content="#071a2e">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     <link rel="icon" type="image/png" href="<?= portal_e($siteRoot) ?>/favicon-slax.png?v=2">
     <link rel="shortcut icon" type="image/png" href="<?= portal_e($siteRoot) ?>/favicon-slax.png?v=2">
     <link rel="apple-touch-icon" href="<?= portal_e($siteRoot) ?>/favicon-slax.png?v=2">

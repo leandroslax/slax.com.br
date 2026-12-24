@@ -542,6 +542,8 @@ function portal_apply_email(PDO $pdo, array $config, $imap, int $messageNumber, 
             ['status' => $newStatus, 'id' => (int) $ticket['id']]
         );
 
+        if ($isReopening) service_change($pdo,(int)$ticket['id'],$newStatus,(int)$user['id']);
+        service_message($pdo,(int)$ticket['id'],$user,'email');
         // Se reabriu, adicionar nota interna automática
         if ($isReopening) {
             portal_execute(
@@ -574,9 +576,9 @@ function portal_apply_email(PDO $pdo, array $config, $imap, int $messageNumber, 
 
     portal_extract_email_attachments($imap, $messageNumber, $attachments);
     $ticketId = portal_public_id();
-    $sla = portal_default_sla($pdo, $priority);
-    $createdAt = (new DateTimeImmutable())->format('Y-m-d H:i:s');
-    $dueAt = $sla !== null ? portal_due_at($createdAt, (int) $sla['resolution_hours']) : null;
+    $sla = service_policy($pdo, (int)$user['id'], $priority);
+    $createdAt = service_stamp(time());
+    $dueAt = service_deadline($sla,$createdAt);
 
     portal_execute(
         $pdo,
@@ -600,6 +602,7 @@ function portal_apply_email(PDO $pdo, array $config, $imap, int $messageNumber, 
     );
 
     $ticketPk = (int) $pdo->lastInsertId();
+    service_snapshot($pdo,$ticketPk,$sla,$createdAt,'email',(int)$user['id']);
 
     portal_execute(
         $pdo,

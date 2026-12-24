@@ -1,0 +1,6 @@
+FROM python:3.12-slim
+RUN pip install --no-cache-dir reportlab==4.4.10
+WORKDIR /app
+COPY pdf-render.py /app/pdf-render.py
+USER 65534:65534
+CMD ["python","/app/pdf-render.py","--serve"]

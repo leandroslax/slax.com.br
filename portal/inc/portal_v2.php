@@ -130,7 +130,7 @@ function portal_sla_status(?string $dueAt, ?string $createdAt, string $status): 
     }
 
     if ($dueAt === null || $dueAt === '') {
-        return ['state' => 'none', 'label' => 'Sem SLA', 'percent' => 0, 'seconds' => null];
+        return ['state' => 'none', 'label' => 'Sem prazo ativo', 'percent' => 0, 'seconds' => null];
     }
 
     try {
@@ -139,7 +139,7 @@ function portal_sla_status(?string $dueAt, ?string $createdAt, string $status): 
             ? new DateTimeImmutable($createdAt)
             : $due->modify('-4 hours');
     } catch (Throwable) {
-        return ['state' => 'none', 'label' => 'Sem SLA', 'percent' => 0, 'seconds' => null];
+        return ['state' => 'none', 'label' => 'Sem prazo ativo', 'percent' => 0, 'seconds' => null];
     }
 
     $now = new DateTimeImmutable('now');
@@ -157,7 +157,7 @@ function portal_sla_status(?string $dueAt, ?string $createdAt, string $status): 
         ];
     }
 
-    if ($remaining <= max(1800, $window * 0.25)) {
+    if ($remaining <= 7200) {
         return [
             'state' => 'warning',
             'label' => 'Faltam ' . portal_human_short_duration($remaining),

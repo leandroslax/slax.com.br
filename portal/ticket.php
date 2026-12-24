@@ -18,9 +18,9 @@ if ($writing) {
 }
 $ticket = portal_fetch_one(
     $pdo,
-    'SELECT t.*, s.name AS sla_name
+    'SELECT t.*, s.policy_json, s.response_due, s.resolution_due
      FROM tickets t
-     LEFT JOIN sla_policies s ON s.id = t.sla_policy_id
+     LEFT JOIN service_snapshot s ON s.ticket_id = t.id
      WHERE t.public_id = :public_id AND t.user_id = :user_id
      LIMIT 1' . ($writing ? ' FOR UPDATE' : ''),
     [
@@ -127,6 +127,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]
         );
 
+        service_change($pdo,(int)$ticket['id'],'in_progress',(int)$user['id']);
         $pdo->commit();
         portal_send_mail(
             $config['mail'],
@@ -485,7 +486,10 @@ portal_render_start('Detalhe do chamado', [
                 <div class="p-sla-card">
                   <?= $slaHtml ?>
                   <div class="p-sla-dates">
-                    <span>Prazo <strong><?= portal_e(portal_format_datetime($ticket['sla_due_at'])) ?></strong></span>
+                    <small>Teste sintético · metas da abertura</small>
+                    <span>Resposta <strong><?=portal_e(portal_format_datetime($ticket['response_due']))?></strong></span>
+                    <span>Resolução original <strong><?=portal_e(portal_format_datetime($ticket['resolution_due']))?></strong></span>
+                    <span>Prazo ativo <strong><?= portal_e(portal_format_datetime($ticket['sla_due_at'])) ?></strong></span>
                     <span>Aberto em <strong><?= portal_e(portal_format_datetime($ticket['created_at'])) ?></strong></span>
                   </div>
                 </div>

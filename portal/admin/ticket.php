@@ -14,10 +14,10 @@ if ($writing) {
 }
 $ticket = portal_fetch_one(
     $pdo,
-    'SELECT t.*, u.full_name AS client_name, u.company_name, u.email, s.name AS sla_name
+    'SELECT t.*, u.full_name AS client_name, u.company_name, u.email, s.policy_json, s.response_due, s.resolution_due
      FROM tickets t
      INNER JOIN users u ON u.id = t.user_id
-     LEFT JOIN sla_policies s ON s.id = t.sla_policy_id
+     LEFT JOIN service_snapshot s ON s.ticket_id = t.id
      WHERE t.public_id = :public_id
      LIMIT 1' . ($writing ? ' FOR UPDATE' : ''),
     ['public_id' => $publicId]
@@ -43,7 +43,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $priority = (string) ($_POST['priority'] ?? $ticket['priority']);
         $category = (string) ($_POST['category'] ?? $ticket['category']);
         portal_authorize(isset(portal_statuses()[$status], portal_priorities()[$priority], portal_categories()[$category]));
-        $slaId = (int) ($_POST['sla_policy_id'] ?? $ticket['sla_policy_id'] ?? 0);
         $closureNote = trim((string) ($_POST['closure_note'] ?? ''));
         $resolvedClosureNote = $closureNote !== '' ? $closureNote : portal_default_closure_note($ticket);
 
@@ -100,12 +99,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             portal_redirect('./ticket.php?id=' . urlencode($publicId));
         }
 
-        $sla = $slaId > 0
-            ? portal_fetch_one($pdo, 'SELECT * FROM sla_policies WHERE id = :id LIMIT 1', ['id' => $slaId])
-            : null;
-
-        $dueAt = $sla !== null ? portal_due_at($ticket['created_at'], (int) $sla['resolution_hours']) : null;
-
         $assignedAt = $assigneeId !== null
             ? (($currentAssignee !== null && $currentAssignee === $assigneeId && !empty($ticket['assigned_at'])) ? $ticket['assigned_at'] : (new DateTimeImmutable())->format('Y-m-d H:i:s'))
             : null;
@@ -119,8 +112,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
              SET status = :status,
                  priority = :priority,
                  category = :category,
-                 sla_policy_id = :sla_policy_id,
-                 sla_due_at = :sla_due_at,
                  assigned_to = :assigned_to,
                  assigned_at = :assigned_at,
                  closure_note = NULL,
@@ -134,8 +125,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'status' => $status,
                 'priority' => $priority,
                 'category' => $category,
-                'sla_policy_id' => $sla['id'] ?? null,
-                'sla_due_at' => $dueAt,
                 'assigned_to' => $assigneeId,
                 'assigned_at' => $assignedAt,
                 'closed_at' => null,
@@ -143,6 +132,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]
         );
 
+        if ($status !== $ticket['status']) {
+            $reason = $status==='waiting_client' ? trim((string)($_POST['pause_reason'] ?? '')) : null;
+            portal_authorize($reason===null || ($reason!=='' && mb_strlen($reason)<=500));
+            service_change($pdo,(int)$ticket['id'],$status,(int)$user['id'],$reason);
+        }
+        $parent = trim((string)($_POST['recurrence_of'] ?? ''));
+        if ($parent!=='') {
+            $prior=portal_fetch_one($pdo,'SELECT * FROM tickets WHERE public_id=? AND user_id=? AND id<? FOR UPDATE',
+                [$parent,$ticket['user_id'],$ticket['id']]);
+            portal_authorize($prior!==null && portal_ticket_can_access($user,$prior));
+            service_event($pdo,(int)$ticket['id'],'recurrence',$prior['public_id'],(int)$user['id']);
+            portal_log_ticket_activity($pdo,(int)$ticket['id'],(int)$user['id'],'update','Recorrência documentada.');
+        }
+        $escalation = trim((string)($_POST['escalation'] ?? ''));
+        if ($escalation!=='') {
+            portal_authorize(mb_strlen($escalation)<=500);
+            service_event($pdo,(int)$ticket['id'],'escalation','internal',(int)$user['id'],$escalation);
+            portal_log_ticket_activity($pdo,(int)$ticket['id'],(int)$user['id'],'update','Escalonamento interno registrado');
+        }
         $newTagIds = array_map('intval', (array) ($_POST['tags'] ?? []));
         portal_set_ticket_tags($pdo, (int) $ticket['id'], $newTagIds);
         $newTags = portal_ticket_tags($pdo, (int) $ticket['id']);
@@ -173,9 +181,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         if ($category !== (string) $ticket['category']) {
             $changes[] = 'categoria: ' . (portal_categories()[(string) $ticket['category']] ?? $ticket['category']) . ' → ' . (portal_categories()[$category] ?? $category);
-        }
-        if ((int) ($ticket['sla_policy_id'] ?? 0) !== (int) ($sla['id'] ?? 0)) {
-            $changes[] = 'SLA atualizado para ' . ($sla['name'] ?? 'sem SLA');
         }
         if ($assigneeId !== $currentAssignee) {
             $changes[] = $assigneeId === null ? 'responsável removido' : 'responsável atualizado';
@@ -225,6 +230,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         portal_authorize(portal_active_time_entry($pdo, (int) $ticket['id']) === null);
         portal_start_time_entry($pdo, (int) $ticket['id'], (int) $user['id']);
         if ($ticket['status'] === 'open') {
+            service_change($pdo,(int)$ticket['id'],'in_progress',(int)$user['id']);
             portal_execute($pdo, "UPDATE tickets SET status = 'in_progress', updated_at = NOW() WHERE id = :id", ['id' => (int) $ticket['id']]);
         }
         portal_log_ticket_activity($pdo, (int) $ticket['id'], (int) $user['id'], 'timer_started', 'Sessão de atendimento iniciada.');
@@ -257,7 +263,7 @@ $comments = portal_fetch_all(
     ['ticket_id' => (int) $ticket['id']]
 );
 
-$slas = portal_fetch_all($pdo, 'SELECT id, name, priority, resolution_hours FROM sla_policies WHERE is_active = 1 ORDER BY resolution_hours ASC');
+
 $attachmentsByComment = portal_ticket_attachments_by_comment($pdo, (int) $ticket['id']);
 $attachmentsFlat = [];
 foreach ($attachmentsByComment as $items) {
@@ -298,6 +304,8 @@ $ticketTags = portal_ticket_tags($pdo, (int) $ticket['id']);
 $allTags = portal_all_tags($pdo);
 $ticketTagIds = array_map(static fn(array $tag): int => (int) $tag['id'], $ticketTags);
 $cannedResponses = portal_canned_responses($pdo);
+$internalEvents=portal_fetch_all($pdo,'SELECT happened,kind,reason,actor FROM service_event
+    WHERE ticket_id=? AND reason IS NOT NULL ORDER BY happened DESC,id DESC LIMIT 50',[(int)$ticket['id']]);
 $activity = portal_ticket_activity($pdo, (int) $ticket['id'], 50);
 $activity[] = [
     'user_name' => $ticket['client_name'],
@@ -630,13 +638,16 @@ portal_render_start('Chamado ' . $ticket['public_id'], [
                   </label>
 
                   <label class="field">
-                    <span>SLA</span>
-                    <select name="sla_policy_id">
-                      <option value="0">Sem SLA</option>
-                      <?php foreach ($slas as $sla): ?>
-                        <option value="<?= (int) $sla['id'] ?>" <?= (int) ($ticket['sla_policy_id'] ?? 0) === (int) $sla['id'] ? 'selected' : '' ?>><?= portal_e($sla['name']) ?> · <?= (int) $sla['resolution_hours'] ?>h</option>
-                      <?php endforeach; ?>
-                    </select>
+                    <span>Motivo da espera pelo cliente (obrigatório ao entrar)</span>
+                    <input name="pause_reason" maxlength="500">
+                  </label>
+                  <label class="field">
+                    <span>Recorrência confirmada · código do chamado anterior</span>
+                    <input name="recurrence_of" maxlength="20">
+                  </label>
+                  <label class="field">
+                    <span>Escalar internamente · informe destino e motivo</span>
+                    <input name="escalation" maxlength="500">
                   </label>
 
                   <div class="field">
@@ -667,12 +678,18 @@ portal_render_start('Chamado ' . $ticket['public_id'], [
               <section class="p-side-card">
                 <div class="p-side-card-head">
                   <strong>SLA</strong>
-                  <span><?= portal_e($ticket['sla_name'] ?: 'Sem política') ?></span>
+                  <span><?= portal_e(json_decode($ticket['policy_json'] ?? '{}',true)['name'] ?? 'Histórico indisponível') ?></span>
                 </div>
                 <div class="p-sla-card">
                   <?= $slaHtml ?>
+                  <?php foreach ($internalEvents as $event): ?>
+                    <p><?=portal_e($event['happened'].' · #'.$event['actor'].' · '.($event['kind']==='escalation'?'Escalação':'Transição').' · '.$event['reason'])?></p>
+                  <?php endforeach ?>
                   <div class="p-sla-dates">
-                    <span>Prazo <strong><?= portal_e(portal_format_datetime($ticket['sla_due_at'])) ?></strong></span>
+                    <small>Teste sintético · metas da abertura</small>
+                    <span>Resposta <strong><?=portal_e(portal_format_datetime($ticket['response_due']))?></strong></span>
+                    <span>Resolução original <strong><?=portal_e(portal_format_datetime($ticket['resolution_due']))?></strong></span>
+                    <span>Prazo ativo <strong><?= portal_e(portal_format_datetime($ticket['sla_due_at'])) ?></strong></span>
                     <span>Criado em <strong><?= portal_e(portal_format_datetime($ticket['created_at'])) ?></strong></span>
                   </div>
                 </div>

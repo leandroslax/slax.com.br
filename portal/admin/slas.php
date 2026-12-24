@@ -5,9 +5,10 @@ require __DIR__ . '/../inc/bootstrap.php';
 
 $user = portal_require_admin();
 portal_authorize(portal_admin_route_allowed(basename(__FILE__), $_SERVER['REQUEST_METHOD'] ?? 'GET'));
+$policyScope = portal_is_ceo() ? '' : ' AND client_id IS NULL';
 $editId = (int) ($_GET['edit'] ?? 0);
 $editing = $editId > 0
-    ? portal_fetch_one($pdo, 'SELECT * FROM sla_policies WHERE id = :id LIMIT 1', ['id' => $editId])
+    ? portal_fetch_one($pdo, 'SELECT * FROM sla_policies WHERE id = :id' . $policyScope . ' LIMIT 1', ['id' => $editId])
     : null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -27,15 +28,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         portal_redirect('./slas.php' . ($slaId > 0 ? '?edit=' . $slaId : ''));
     }
 
+    $clientId = trim((string)($_POST['client_id'] ?? ''));
+    portal_authorize($clientId==='' || (ctype_digit($clientId) && portal_fetch_one($pdo,
+        "SELECT id FROM users WHERE id=? AND account_type='client' AND is_active=1",[$clientId])!==null));
+    $clientId=$clientId===''?null:(int)$clientId;
+    try {
+        $calendar=service_calendar(json_decode($_POST['calendar']??'{}',true,16,JSON_THROW_ON_ERROR)+SERVICE_DEFAULT);
+        $calendarJson=json_encode($calendar,JSON_THROW_ON_ERROR);
+    } catch (Throwable) {
+        portal_flash('error','Confira o calendário e o fuso.');
+        portal_redirect('./slas.php');
+    }
+    portal_authorize($resolutionHours<=8760);
+    $pdo->beginTransaction();
+    $beforePolicies=portal_fetch_all($pdo,'SELECT * FROM sla_policies ORDER BY id FOR UPDATE');
+    if ($slaId>0) portal_authorize(portal_fetch_one($pdo,'SELECT id FROM sla_policies WHERE id=?',[$slaId])!==null);
     if ($isDefault === 1) {
-        portal_execute($pdo, 'UPDATE sla_policies SET is_default = 0 WHERE priority = :priority', ['priority' => $priority]);
+        portal_execute($pdo, 'UPDATE sla_policies SET is_default = 0 WHERE priority = :priority AND client_id <=> :client', ['priority' => $priority,'client'=>$clientId]);
     }
 
     if ($slaId > 0) {
         portal_execute(
             $pdo,
             'UPDATE sla_policies
-             SET name = :name,
+             SET client_id=:client, calendar_json=:calendar, name = :name,
                  priority = :priority,
                  response_hours = :response_hours,
                  resolution_hours = :resolution_hours,
@@ -44,7 +60,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                  updated_at = NOW()
              WHERE id = :id',
             [
-                'name' => $name,
+                'name' => $name, 'client'=>$clientId, 'calendar'=>$calendarJson,
                 'priority' => $priority,
                 'response_hours' => $responseHours,
                 'resolution_hours' => $resolutionHours,
@@ -58,11 +74,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         portal_execute(
             $pdo,
             'INSERT INTO sla_policies
-            (name, priority, response_hours, resolution_hours, is_default, is_active, created_at, updated_at)
+            (client_id, calendar_json, name, priority, response_hours, resolution_hours, is_default, is_active, created_at, updated_at)
             VALUES
-            (:name, :priority, :response_hours, :resolution_hours, :is_default, :is_active, NOW(), NOW())',
+            (:client, :calendar, :name, :priority, :response_hours, :resolution_hours, :is_default, :is_active, NOW(), NOW())',
             [
-                'name' => $name,
+                'name' => $name, 'client'=>$clientId, 'calendar'=>$calendarJson,
                 'priority' => $priority,
                 'response_hours' => $responseHours,
                 'resolution_hours' => $resolutionHours,
@@ -73,10 +89,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         portal_flash('success', 'SLA criado com sucesso.');
     }
 
+    $oldPolicies=array_column($beforePolicies,null,'id');
+    foreach (portal_fetch_all($pdo,'SELECT * FROM sla_policies ORDER BY id') as $afterPolicy) {
+        $beforePolicy=$oldPolicies[$afterPolicy['id']]??null;
+        if ($beforePolicy!==$afterPolicy) portal_execute($pdo,
+            'INSERT INTO service_policy_audit(policy_id,actor,before_json,after_json) VALUES (?,?,?,?)',
+            [$afterPolicy['id'],$user['id'],$beforePolicy===null?null:json_encode($beforePolicy,JSON_THROW_ON_ERROR),json_encode($afterPolicy,JSON_THROW_ON_ERROR)]);
+    }
+    $pdo->commit();
     portal_redirect('./slas.php');
 }
 
-$slas = portal_fetch_all($pdo, 'SELECT * FROM sla_policies ORDER BY priority ASC, resolution_hours ASC');
+$slas = portal_fetch_all($pdo, 'SELECT * FROM sla_policies WHERE 1=1' . $policyScope . ' ORDER BY priority ASC, resolution_hours ASC');
 
 portal_render_start('Políticas de SLA', [
     'app_shell' => true,
@@ -98,7 +122,7 @@ portal_render_start('Políticas de SLA', [
               <div class="portal-section-head">
                 <div>
                   <h2><?= $editing ? 'Editar SLA' : 'Novo SLA' ?></h2>
-                  <p>Defina prazos padrão por prioridade e mantenha a expectativa de atendimento explícita.</p>
+                  <p>Teste sintético. Apenas novas aberturas. Horas úteis, sem valor contratual.</p>
                 </div>
               </div>
 
@@ -106,6 +130,14 @@ portal_render_start('Políticas de SLA', [
                 <?= portal_csrf_input() ?>
                 <input type="hidden" name="sla_id" value="<?= portal_e((string) ($editing['id'] ?? 0)) ?>">
 
+                <label class="field">
+                  <span>Cliente por ID · vazio para padrão global</span>
+                  <input type="number" min="1" name="client_id" value="<?=portal_e($editing['client_id']??'')?>">
+                </label>
+                <label class="field">
+                  <span>Calendário JSON · segunda = 1, feriados AAAA-MM-DD</span>
+                  <textarea name="calendar" rows="6"><?=portal_e($editing['calendar_json']??json_encode(SERVICE_DEFAULT,JSON_UNESCAPED_SLASHES))?></textarea>
+                </label>
                 <label class="field">
                   <span>Nome</span>
                   <input type="text" name="name" value="<?= portal_e($editing['name'] ?? '') ?>" required>
@@ -173,7 +205,7 @@ portal_render_start('Políticas de SLA', [
                     <?php foreach ($slas as $sla): ?>
                       <tr>
                         <td>
-                          <strong><?= portal_e($sla['name']) ?></strong>
+                          <strong><?= portal_e($sla['name']) ?> · <?=portal_e($sla['client_id']??'Global')?></strong>
                           <?php if ((int) $sla['is_default'] === 1): ?>
                             <div class="portal-muted">Padrão</div>
                           <?php endif; ?>

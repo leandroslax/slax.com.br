@@ -75,6 +75,7 @@ try {
 sort($results);
 ck($results===['comment','skipped'],'one concurrent reply');
 $tid=(int)$ticket['id'];
+ck((int)$pdo->query("SELECT COUNT(*) FROM service_snapshot WHERE ticket_id=$tid AND source='email'")->fetchColumn()===1,'email SLA snapshot');
 $bodies=$pdo->query("SELECT body FROM ticket_comments WHERE ticket_id=$tid ORDER BY id")->fetchAll(PDO::FETCH_COLUMN);
 ck(count($bodies)===3 && trim($bodies[2])==='Safe reply','plain text HTML conversion and no foreign or duplicate comment');
 ck((int)$pdo->query("SELECT COUNT(*) FROM ticket_attachments WHERE ticket_id=$tid")->fetchColumn()===3,'one inline PNG');

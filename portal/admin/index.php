@@ -5,6 +5,8 @@ require __DIR__ . '/../inc/bootstrap.php';
 
 $user = portal_require_admin();
 portal_authorize(portal_admin_route_allowed(basename(__FILE__), $_SERVER['REQUEST_METHOD'] ?? 'GET'));
+require_once __DIR__.'/../inc/report.php';
+$report = report_request($pdo);
 [$scopeSql, $scopeParams] = portal_ticket_scope_sql();
 
 $activeClientCount = portal_global_ticket_role($user)
@@ -165,7 +167,10 @@ portal_render_start('Visão geral', [
     'active' => '../admin/index.php',
     'user' => $user,
 ]);
+report_view($report,'dashboard');
 ?>
+          <h2>Operação atual · visão geral sem filtros de período</h2>
+
           <div class="portal-page-head">
             <div>
               <p class="eyebrow">Atendimento</p>
@@ -185,7 +190,7 @@ portal_render_start('Visão geral', [
             </span>
             <div>
               <?php if ($overdue > 0): ?>
-                <strong><?= $overdue ?> chamado<?= $overdue > 1 ? 's' : '' ?> com SLA vencido.</strong>
+                <strong><?= $overdue ?> chamado<?= $overdue > 1 ? 's' : '' ?> com prazo de resolução vencido.</strong>
               <?php endif; ?>
               <?php if ($unassigned > 0): ?>
                 <span><?= $overdue > 0 ? ' Além disso, ' : '' ?><?= $unassigned ?> ticket<?= $unassigned > 1 ? 's' : '' ?> sem responsável na fila.</span>
@@ -216,7 +221,7 @@ portal_render_start('Visão geral', [
 
             <a class="p-kpi <?= $riskTickets > 0 ? 'is-red' : '' ?>" href="./tickets.php?sla=overdue">
               <div class="p-kpi-head">
-                <span class="p-kpi-label">SLA em risco</span>
+                <span class="p-kpi-label">Resolução em risco</span>
                 <span class="p-kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/></svg></span>
               </div>
               <div class="p-kpi-value"><?= $riskTickets ?> <small>em risco</small></div>
@@ -225,7 +230,7 @@ portal_render_start('Visão geral', [
 
             <a class="p-kpi is-blue" href="./tickets.php?tab=closed">
               <div class="p-kpi-head">
-                <span class="p-kpi-label">Resolvidos hoje</span>
+                <span class="p-kpi-label">Fechados hoje</span>
                 <span class="p-kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12 2.3 2.3 4.7-4.8"/></svg></span>
               </div>
               <div class="p-kpi-value"><?= $resolvedToday ?> <small>fechados</small></div>
@@ -327,7 +332,7 @@ portal_render_start('Visão geral', [
                 <div class="p-panel-head">
                   <div>
                     <h2>Resumo do dia</h2>
-                    <p>Ritmo de abertura e resolução.</p>
+                    <p>Ritmo de abertura e fechamento.</p>
                   </div>
                 </div>
                 <div class="p-mini-list">
@@ -338,7 +343,7 @@ portal_render_start('Visão geral', [
                   </div>
                   <div class="p-mini-row">
                     <span class="p-mini-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg></span>
-                    <span class="p-mini-row-copy"><strong>Resolvidos hoje</strong><small>Chamados encerrados hoje</small></span>
+                    <span class="p-mini-row-copy"><strong>Fechados hoje</strong><small>Chamados encerrados hoje</small></span>
                     <span class="p-mini-row-value"><?= $resolvedToday ?></span>
                   </div>
                   <div class="p-mini-row">
@@ -348,7 +353,7 @@ portal_render_start('Visão geral', [
                   </div>
                   <div class="p-mini-row">
                     <span class="p-mini-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.5 1.5"/></svg></span>
-                    <span class="p-mini-row-copy"><strong>Tempo médio</strong><small>Resolução dos chamados fechados</small></span>
+                    <span class="p-mini-row-copy"><strong>Tempo médio</strong><small>Até o fechamento</small></span>
                     <span class="p-mini-row-value"><?= $avgResolutionLabel ?></span>
                   </div>
                   <div class="p-mini-row">
@@ -370,7 +375,7 @@ portal_render_start('Visão geral', [
                 </div>
                 <a class="p-panel-link" href="./reports.php">Relatórios →</a>
               </div>
-              <div class="p-chart-wrap"><canvas id="p-daily-chart"></canvas></div>
+              <div class="p-chart-wrap"><?php report_bars($daily,'label'); ?></div>
             </section>
 
             <section class="p-panel">
@@ -383,7 +388,7 @@ portal_render_start('Visão geral', [
               <?php if ($statusChart === []): ?>
                 <div class="p-empty"><p>Sem chamados registrados.</p></div>
               <?php else: ?>
-                <div class="p-donut-wrap"><canvas id="p-status-chart"></canvas></div>
+                <div class="p-donut-wrap"><?php report_ring($statusChart); ?></div>
                 <ul class="p-legend">
                   <?php foreach ($statusChart as $item): ?>
                     <li><span style="background: <?= portal_e($item['color']) ?>"></span><?= portal_e($item['label']) ?><strong><?= (int) $item['qty'] ?></strong></li>
@@ -444,64 +449,4 @@ portal_render_start('Visão geral', [
             </section>
           </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-<script>
-(function () {
-  if (typeof Chart === "undefined") return;
-
-  Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
-  Chart.defaults.font.size = 10;
-  Chart.defaults.color = '#93a1b0';
-
-  var daily = <?= json_encode($daily, JSON_UNESCAPED_UNICODE) ?>;
-  var dailyEl = document.getElementById('p-daily-chart');
-  if (dailyEl) {
-    new Chart(dailyEl, {
-      type: 'bar',
-      data: {
-        labels: daily.map(function (d) { return d.label; }),
-        datasets: [{
-          data: daily.map(function (d) { return d.qty; }),
-          backgroundColor: '#12b657',
-          hoverBackgroundColor: '#0a8f45',
-          borderRadius: 5,
-          maxBarThickness: 24
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: { legend: { display: false } },
-        scales: {
-          x: { grid: { display: false }, ticks: { color: '#93a1b0' } },
-          y: { beginAtZero: true, ticks: { precision: 0, color: '#93a1b0' }, grid: { color: '#eef2ef' } }
-        }
-      }
-    });
-  }
-
-  var status = <?= json_encode($statusChart, JSON_UNESCAPED_UNICODE) ?>;
-  var statusEl = document.getElementById('p-status-chart');
-  if (statusEl && status.length) {
-    new Chart(statusEl, {
-      type: 'doughnut',
-      data: {
-        labels: status.map(function (s) { return s.label; }),
-        datasets: [{
-          data: status.map(function (s) { return s.qty; }),
-          backgroundColor: status.map(function (s) { return s.color; }),
-          borderWidth: 0,
-          hoverOffset: 4
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        cutout: '68%',
-        plugins: { legend: { display: false } }
-      }
-    });
-  }
-})();
-</script>
 <?php portal_render_end(true); ?>

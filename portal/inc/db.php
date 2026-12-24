@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/service.php';
 
 function portal_db(array $config): PDO
 {
@@ -49,7 +50,7 @@ function portal_required_tables(): array
 {
     return [
         'users',
-        'sla_policies',
+        'sla_policies', 'service_snapshot', 'service_event',
         'tickets',
         'ticket_comments',
         'ticket_attachments',
@@ -149,7 +150,7 @@ function portal_default_sla(PDO $pdo, string $priority): ?array
 {
     $sla = portal_fetch_one(
         $pdo,
-        'SELECT * FROM sla_policies WHERE is_active = 1 AND priority = :priority ORDER BY is_default DESC, id ASC LIMIT 1',
+        'SELECT * FROM sla_policies WHERE client_id IS NULL AND is_active = 1 AND priority = :priority ORDER BY is_default DESC, id ASC LIMIT 1',
         ['priority' => $priority]
     );
 
@@ -159,6 +160,6 @@ function portal_default_sla(PDO $pdo, string $priority): ?array
 
     return portal_fetch_one(
         $pdo,
-        'SELECT * FROM sla_policies WHERE is_active = 1 ORDER BY is_default DESC, id ASC LIMIT 1'
+        'SELECT * FROM sla_policies WHERE client_id IS NULL AND is_active = 1 ORDER BY is_default DESC, id ASC LIMIT 1'
     );
 }

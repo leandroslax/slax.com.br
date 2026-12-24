@@ -47,6 +47,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'bulk_
         static fn(int $id): bool => $id > 0
     )));
     $bulkStatus   = trim((string) ($_POST['bulk_status'] ?? ''));
+    $bulkReason = trim((string)($_POST['bulk_reason'] ?? ''));
     $bulkPriority = trim((string) ($_POST['bulk_priority'] ?? ''));
     $bulkAssignee = trim((string) ($_POST['bulk_assignee'] ?? ''));
 
@@ -91,6 +92,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'bulk_
             $params = ['id' => (int) $row['id']];
 
             if ($hasStatus && $bulkStatus !== (string) $row['status']) {
+                portal_authorize($bulkStatus !== 'waiting_client' || ($bulkReason!=='' && mb_strlen($bulkReason)<=500));
                 $changes[] = 'status = :status';
                 $params['status'] = $bulkStatus;
                 $details[] = 'status: ' . portal_status_short((string) $row['status']) . ' → ' . portal_status_short($bulkStatus);
@@ -118,6 +120,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'bulk_
             $statement->execute($params + $scopeParams);
             portal_authorize($statement->rowCount() === 1);
             portal_log_ticket_activity($pdo, (int) $row['id'], (int) $user['id'], 'bulk_update', 'Ação em massa — ' . implode('; ', $details));
+            if (isset($params['status'])) service_change($pdo,(int)$row['id'],$bulkStatus,(int)$user['id'],$bulkStatus==='waiting_client'?$bulkReason:null);
             $updated++;
         }
 
@@ -668,6 +671,7 @@ portal_render_start('Chamados', [
                       <option value="<?= portal_e($statusKey) ?>"><?= portal_e(portal_status_short($statusKey)) ?></option>
                     <?php endforeach; ?>
                   </select>
+                  <input name="bulk_reason" maxlength="500" aria-label="Motivo da espera pelo cliente" placeholder="Motivo da espera">
                   <select name="bulk_priority" aria-label="Alterar prioridade">
                     <option value="">Prioridade…</option>
                     <?php foreach (portal_priorities() as $key => $label): ?>

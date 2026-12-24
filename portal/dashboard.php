@@ -9,6 +9,8 @@ if ($user['account_type'] === 'admin') {
     portal_redirect('./admin/index.php');
 }
 
+require_once __DIR__.'/inc/report.php';
+$report = report_request($pdo);
 $uid = (int) $user['id'];
 
 // ── KPIs principais ───────────────────────────────────────────────────────────
@@ -18,8 +20,6 @@ $stats = portal_fetch_one($pdo,
         SUM(status IN ('open','in_progress','waiting_client','waiting_vendor','resolved')) AS active_count,
         SUM(status = 'closed') AS closed_count,
         SUM(priority = 'critical') AS critical_count,
-        SUM(status = 'closed' AND sla_due_at IS NOT NULL AND closed_at <= sla_due_at) AS sla_ok,
-        SUM(status = 'closed' AND sla_due_at IS NOT NULL) AS sla_total,
         AVG(CASE WHEN status = 'closed' AND closed_at IS NOT NULL
                  THEN TIMESTAMPDIFF(HOUR, created_at, closed_at) END) AS avg_resolution_hours
      FROM tickets WHERE user_id = :uid",
@@ -30,9 +30,6 @@ $total          = (int)   ($stats['total']               ?? 0);
 $active         = (int)   ($stats['active_count']        ?? 0);
 $closed         = (int)   ($stats['closed_count']        ?? 0);
 $critical       = (int)   ($stats['critical_count']      ?? 0);
-$slaOk          = (int)   ($stats['sla_ok']              ?? 0);
-$slaTotal       = (int)   ($stats['sla_total']           ?? 0);
-$slaRate        = $slaTotal > 0 ? round($slaOk / $slaTotal * 100) : null;
 $avgHours       = $stats['avg_resolution_hours'] !== null ? (float) $stats['avg_resolution_hours'] : null;
 $resolutionRate = $total > 0 ? round($closed / $total * 100) : 0;
 
@@ -105,7 +102,10 @@ portal_render_start('Visão geral', [
     'active'      => './dashboard.php',
     'user'        => $user,
 ]);
+report_view($report,'dashboard');
 ?>
+          <h2>Operação atual · visão geral sem filtros de período</h2>
+
           <div class="portal-page-head">
             <div>
               <p class="eyebrow">Portal do cliente</p>
@@ -141,19 +141,14 @@ portal_render_start('Visão geral', [
               <p class="dash-kpi-desc"><?= $active ?> ativo<?= $active !== 1 ? 's' : '' ?> agora</p>
             </article>
             <article class="dash-kpi-card <?= $closed > 0 ? 'is-positive' : '' ?>">
-              <span class="dash-kpi-label">Taxa de resolução</span>
+              <span class="dash-kpi-label">Taxa de fechamento</span>
               <strong class="dash-kpi-value"><?= $resolutionRate ?>%</strong>
               <p class="dash-kpi-desc"><?= $closed ?> chamado<?= $closed !== 1 ? 's' : '' ?> encerrado<?= $closed !== 1 ? 's' : '' ?></p>
             </article>
             <article class="dash-kpi-card">
-              <span class="dash-kpi-label">Tempo médio de resolução</span>
+              <span class="dash-kpi-label">Tempo até fechamento</span>
               <strong class="dash-kpi-value"><?= portal_e($avgResolutionLabel) ?></strong>
               <p class="dash-kpi-desc">Média dos chamados encerrados</p>
-            </article>
-            <article class="dash-kpi-card <?= $slaRate !== null ? ($slaRate >= 90 ? 'is-positive' : ($slaRate >= 70 ? 'is-warning' : 'is-danger')) : '' ?>">
-              <span class="dash-kpi-label">SLA no prazo</span>
-              <strong class="dash-kpi-value"><?= $slaRate !== null ? $slaRate . '%' : '—' ?></strong>
-              <p class="dash-kpi-desc"><?= $slaOk ?> / <?= $slaTotal ?> chamados dentro do prazo</p>
             </article>
             <?php if ($critical > 0): ?>
             <article class="dash-kpi-card is-danger">
@@ -176,7 +171,7 @@ portal_render_start('Visão geral', [
               </div>
               <?php if ($byMonth !== []): ?>
               <div class="dash-chart-wrap">
-                <canvas id="chart-monthly" height="180"></canvas>
+                <?php report_bars($byMonth,'month_key'); ?>
               </div>
               <?php else: ?>
               <p class="portal-muted" style="padding:20px 0">Sem chamados registrados nos últimos 6 meses.</p>
@@ -193,7 +188,7 @@ portal_render_start('Visão geral', [
               </div>
               <?php if ($byStatus !== []): ?>
               <div class="dash-chart-wrap" style="max-width:220px;margin:0 auto">
-                <canvas id="chart-status" height="220"></canvas>
+                <?php report_ring($byStatus); ?>
               </div>
               <ul class="dash-legend">
                 <?php foreach ($byStatus as $row): ?>
@@ -423,76 +418,4 @@ portal_render_start('Visão geral', [
 .dash-bar-qty { font-size: .82rem; font-weight: 800; color: #173159; min-width: 24px; text-align: right; }
 </style>
 
-<?php
-// Dados JSON para Chart.js
-$monthLabels  = json_encode(array_column($byMonth, 'month_label'));
-$monthValues  = json_encode(array_map('intval', array_column($byMonth, 'qty')));
-
-$statusColors = [
-    'open'            => '#1f79ff',
-    'in_progress'     => '#8b5cf6',
-    'waiting_client'  => '#f59e0b',
-    'waiting_vendor'  => '#ec4899',
-    'resolved'        => '#11b89a',
-    'closed'          => '#64748b',
-];
-$statusLabelsJs = json_encode(array_map(fn($r) => $statuses[$r['status']] ?? $r['status'], $byStatus));
-$statusValuesJs = json_encode(array_map(fn($r) => (int)$r['qty'], $byStatus));
-$statusColorsJs = json_encode(array_map(fn($r) => $statusColors[$r['status']] ?? '#cbd5e1', $byStatus));
-?>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-<script>
-(function() {
-  Chart.defaults.font.family = "'Inter', 'Segoe UI', sans-serif";
-  Chart.defaults.color = '#7988a3';
-
-  <?php if ($byMonth !== []): ?>
-  new Chart(document.getElementById('chart-monthly'), {
-    type: 'bar',
-    data: {
-      labels: <?= $monthLabels ?>,
-      datasets: [{
-        label: 'Chamados abertos',
-        data: <?= $monthValues ?>,
-        backgroundColor: 'rgba(31,121,255,0.18)',
-        borderColor: '#1f79ff',
-        borderWidth: 2,
-        borderRadius: 6,
-      }]
-    },
-    options: {
-      responsive: true,
-      plugins: { legend: { display: false } },
-      scales: {
-        y: { beginAtZero: true, grid: { color: 'rgba(215,226,239,0.5)' }, ticks: { precision: 0 } },
-        x: { grid: { display: false } }
-      }
-    }
-  });
-  <?php endif; ?>
-
-  <?php if ($byStatus !== []): ?>
-  new Chart(document.getElementById('chart-status'), {
-    type: 'doughnut',
-    data: {
-      labels: <?= $statusLabelsJs ?>,
-      datasets: [{
-        data: <?= $statusValuesJs ?>,
-        backgroundColor: <?= $statusColorsJs ?>,
-        borderWidth: 2,
-        borderColor: '#fff',
-      }]
-    },
-    options: {
-      responsive: true,
-      cutout: '65%',
-      plugins: {
-        legend: { display: false },
-        tooltip: { callbacks: { label: function(ctx) { return ' ' + ctx.label + ': ' + ctx.raw; } } }
-      }
-    }
-  });
-  <?php endif; ?>
-})();
-</script>
 <?php portal_render_end(true); ?>
