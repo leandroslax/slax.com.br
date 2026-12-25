@@ -6,6 +6,18 @@ function portal_e(mixed $value): string
     return htmlspecialchars((string) ($value ?? ''), ENT_QUOTES, 'UTF-8');
 }
 
+/** A generic, non-disclosing HTML error for portal screens only. */
+function portal_abort_page(int $status, string $message): never
+{
+    http_response_code($status);
+    header('Content-Type: text/html; charset=UTF-8');
+    header('Cache-Control: no-store');
+    $root = str_contains((string) ($_SERVER['SCRIPT_NAME'] ?? ''), '/admin/') ? '..' : '.';
+    $title = $status === 403 ? 'Acesso restrito' : 'Página indisponível';
+    echo '<!doctype html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>' . $title . ' | SLAX Service Desk</title><link rel="stylesheet" href="' . $root . '/portal.css"><link rel="stylesheet" href="' . $root . '/portal-v2.css?v=20261224ui6"></head><body class="portal-body portal-error-screen"><main class="portal-error-page"><strong>SLAX · Service Desk</strong><h1>' . $title . '</h1><p role="alert">' . portal_e($message) . '</p><a class="button primary" href="' . $root . '/index.php">Voltar ao portal</a></main></body></html>';
+    exit;
+}
+
 function portal_redirect(string $path): never
 {
     header('Location: ' . $path);

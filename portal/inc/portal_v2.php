@@ -411,7 +411,8 @@ function portal_notifications(PDO $pdo, bool $isAdmin, int $userId): array
 
     $count = 0;
     foreach ($items as $item) {
-        $count += (int) preg_replace('/\D+/', '', (string) $item['title']);
+        preg_match('/^(\d+)\b/', (string) $item['title'], $quantity);
+        $count += (int) ($quantity[1] ?? 0);
     }
 
     return ['items' => $items, 'count' => $count];

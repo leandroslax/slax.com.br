@@ -59,6 +59,8 @@ require_once __DIR__.'/../inc/closure.php';
         }
     }
     verify($current()['category']==='cloud' && $current()['priority']==='high' && $latest()['state']==='accepted','accept');
+    $reviewHtml=request($url,$ceo)[1];
+    verify(str_contains($reviewHtml,'Revisões anteriores (3)') && str_contains($reviewHtml,'Sugestão aceita') && str_contains($reviewHtml,'Sugestão editada') && str_contains($reviewHtml,'Sugestão rejeitada'),'human review history survives ticket revision');
     verify($before && $snapshot()===$before,'immutable SLA, assignee and lifecycle');
     $manual=['action'=>'mock_request','revision'=>$current()['classification_revision']]+$post;
     verify(request($url,$ceo,$manual)[0]===302,'reanalysis');

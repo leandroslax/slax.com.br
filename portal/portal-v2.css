@@ -6177,3 +6177,46 @@ body.portal-body :is(.p-message-att,.portal-attachment) {
 .p-report-controls[open] > summary { margin-bottom:16px; }
 .p-report-controls > summary:focus-visible { outline:3px solid #257b43; outline-offset:4px; border-radius:4px; }
 .p-report-selection { font-size:.85rem; color:#465b70; }
+
+/* Responsive audit: specificity matches the legacy compatibility rules. */
+body.portal-body button.p-ticket-tab { appearance:none; border:0; border-bottom:2px solid transparent; border-radius:0; background:transparent; font-family:inherit; cursor:pointer; }
+body.portal-body button.p-ticket-tab.is-active { border-bottom-color:var(--p-green); }
+body.portal-body button.p-ticket-tab:focus-visible { outline:3px solid #257b43; outline-offset:-3px; }
+body.portal-body .p-clients-table { min-width:32rem; }
+body.portal-body .p-clients-table .button { white-space:nowrap; word-break:normal; }
+body.portal-body .portal-clients-columns { grid-template-columns:minmax(18rem,.85fr) minmax(0,1.5fr); }
+@media (max-width:900px) {
+  body.portal-body :is(.portal-stats-grid,.portal-queue-summary,.portal-queue-summary--triple) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  body.portal-body .portal-clients-columns { grid-template-columns:minmax(0,1fr); }
+}
+@media (max-width:720px) {
+  body.portal-body .portal-chat-layout .portal-chat-thread-list { max-height:15rem; overflow-y:auto; overscroll-behavior:contain; padding-right:4px; }
+  body.portal-body :is(.portal-stat-card,.portal-kpi-card) { min-width:0; }
+}
+
+body.portal-body .portal-section-head > :is(a,button),
+body.portal-body .portal-project-method { flex-shrink:0; white-space:nowrap; }
+body.portal-body .p-search-results .p-mini-row { display:grid; grid-template-columns:28px minmax(0,1fr) auto; min-width:0; }
+body.portal-body .p-search-results .p-mini-row-copy { min-width:0; }
+body.portal-body .p-search-results .p-mini-row-copy :is(strong,small) { white-space:normal; overflow-wrap:anywhere; }
+@media (max-width:720px) {
+  body.portal-body .p-search-results .p-mini-row { grid-template-columns:28px minmax(0,1fr); gap:8px; }
+  body.portal-body .p-search-results .p-mini-row-value { grid-column:2; flex-wrap:wrap; }
+}
+
+/* Legibility verified against the light portal surfaces. */
+body.portal-body { --p-muted-2:#52677a; }
+body.portal-body :is(.p-filter-field > span,.p-ticket-table thead th) { color:#52677a; font-size:.7rem; }
+body.portal-body .p-sla-top > span { white-space:nowrap; }
+body.portal-body .p-hours-table { min-width:46rem; }
+body.portal-body .p-hours-table tbody td:first-child { min-width:15rem; }
+.portal-error-screen .portal-error-page { width:min(42rem,calc(100% - 32px)); margin:12vh auto; padding:32px; background:#fff; border:1px solid #dce4df; border-radius:16px; }
+.portal-error-page h1 { font-size:clamp(1.5rem,5vw,2rem); margin:16px 0; }
+.portal-error-page p { color:#465b70; line-height:1.6; margin-bottom:24px; }
+
+.p-triage-history { font-size:.8rem; line-height:1.5; color:#465b70; }
+.p-triage-history summary { cursor:pointer; font-weight:600; }
+.p-triage-history li { margin:8px 0; }
+
+body.portal-body .portal-error-page h1 { margin:16px 0; }
+body.portal-body .portal-error-page p { margin:0 0 24px; }

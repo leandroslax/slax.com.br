@@ -174,7 +174,7 @@ function portal_render_start(string $title, array $context = []): void
     <link rel="apple-touch-icon" href="<?= portal_e($siteRoot) ?>/favicon-slax.png?v=2">
     <link rel="stylesheet" href="<?= portal_e($siteRoot) ?>/styles.css?v=20261112b">
     <link rel="stylesheet" href="<?= portal_e($portalRoot) ?>/portal.css?v=20261112">
-    <link rel="stylesheet" href="<?= portal_e($portalRoot) ?>/portal-v2.css?v=20261224ui2">
+    <link rel="stylesheet" href="<?= portal_e($portalRoot) ?>/portal-v2.css?v=20261224ui6">
     <script>
       document.documentElement.classList.add("portal-v2");
     </script>
@@ -417,7 +417,7 @@ function portal_render_end(bool $appShell = false): void
 <?php endif; ?>
 
     <script src="<?= portal_e($portalRoot) ?>/portal.js?v=20261224"></script>
-    <script src="<?= portal_e($portalRoot) ?>/portal-v2.js?v=20261224ui2"></script>
+    <script src="<?= portal_e($portalRoot) ?>/portal-v2.js?v=20261224ui6"></script>
   </body>
 </html>
 <?php

@@ -30,8 +30,7 @@ $ticket = portal_fetch_one(
 );
 
 if ($ticket === null || !portal_ticket_can_access($user, $ticket)) {
-    http_response_code(404);
-    exit('Chamado não encontrado.');
+    portal_abort_page(404, 'Chamado não encontrado.');
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -309,7 +308,7 @@ portal_render_start('Detalhe do chamado', [
                   <input type="hidden" name="action" value="reject_closure">
                   <label class="field">
                     <span>Se não aprovar, diga o que ainda precisa ser tratado</span>
-                    <textarea name="rejection_reason" rows="3" placeholder="Descreva o que ainda precisa ser revisado antes do encerramento."></textarea>
+                    <textarea name="rejection_reason" rows="3" placeholder="Descreva o que ainda precisa ser revisado antes do encerramento." aria-label="Motivo da rejeição do encerramento"></textarea>
                   </label>
                   <button class="button secondary" type="submit">Solicitar continuidade</button>
                 </form>
@@ -331,7 +330,7 @@ portal_render_start('Detalhe do chamado', [
                 <input type="hidden" name="action" value="reopen_ticket">
                 <label class="field">
                   <span>Motivo da reabertura</span>
-                  <textarea name="reopen_reason" rows="3" placeholder="Explique o que ainda precisa ser tratado para reabrir o atendimento."></textarea>
+                  <textarea name="reopen_reason" rows="3" placeholder="Explique o que ainda precisa ser tratado para reabrir o atendimento." aria-label="Motivo da reabertura"></textarea>
                 </label>
                 <button class="button secondary" type="submit">Reabrir chamado</button>
               </form>
@@ -357,7 +356,7 @@ portal_render_start('Detalhe do chamado', [
                 </div>
                 <label class="field">
                   <span>Comentário (opcional)</span>
-                  <textarea name="comment" rows="3" placeholder="O que funcionou bem e o que podemos melhorar?"></textarea>
+                  <textarea name="comment" rows="3" placeholder="O que funcionou bem e o que podemos melhorar?" aria-label="Comentário sobre o atendimento"></textarea>
                 </label>
                 <button class="button primary" type="submit">Enviar avaliação</button>
               </form>
@@ -440,7 +439,7 @@ portal_render_start('Detalhe do chamado', [
                   <span class="portal-muted" style="font-size:.62rem">O time SLAX é notificado</span>
                 </div>
                 <div class="p-composer-body">
-                  <textarea name="message" rows="5" placeholder="Descreva o contexto, as evidências ou o retorno solicitado pelo time…"></textarea>
+                  <textarea name="message" rows="5" placeholder="Descreva o contexto, as evidências ou o retorno solicitado pelo time…" aria-label="Resposta ao chamado"></textarea>
                   <div class="p-composer-toolbar">
                     <label>
                       <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" style="display:inline-block;vertical-align:-2px"><path d="m21 12-8.5 8.5a5 5 0 0 1-7-7L14 5a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L16 7"/></svg>
@@ -544,7 +543,7 @@ portal_render_start('Detalhe do chamado', [
                     <input type="hidden" name="ticket_id" value="<?= portal_e((string) $ticket['id']) ?>">
                     <label class="field field-span-2">
                       <span>Mensagem</span>
-                      <textarea name="message" rows="4" placeholder="Escreva aqui sua mensagem para o analista da Slax."></textarea>
+                      <textarea name="message" rows="4" placeholder="Escreva aqui sua mensagem para o analista da Slax." aria-label="Mensagem do chat com o analista"></textarea>
                     </label>
                     <label class="field field-span-2">
                       <span>Imagens ou TXT</span>

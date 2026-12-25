@@ -129,7 +129,7 @@ portal_render_start('Relatório de horas', [
           <div class="portal-section-card portal-report-card">
             <h2>Resumo por cliente — <?= portal_e($from) ?> a <?= portal_e($to) ?></h2>
             <div class="portal-table-wrap" tabindex="0">
-            <table class="portal-table">
+            <table class="portal-table p-hours-table">
               <thead>
                 <tr>
                   <th>Empresa</th>

@@ -207,7 +207,7 @@ portal_render_start('Clientes e acessos', [
             </div>
           </form>
 
-          <div class="portal-two-column">
+          <div class="portal-two-column portal-clients-columns">
             <section class="portal-section-card">
               <div class="portal-section-head">
                 <div>
@@ -274,12 +274,12 @@ portal_render_start('Clientes e acessos', [
 
                 <label class="field">
                   <span>Email</span>
-                  <input type="email" name="email" value="<?= portal_e($editing['email'] ?? '') ?>" required>
+                  <input type="email" name="email" autocomplete="off" value="<?= portal_e($editing['email'] ?? '') ?>" required>
                 </label>
 
                 <label class="field">
                   <span><?= $editing ? 'Nova senha (opcional)' : 'Senha inicial' ?></span>
-                  <input type="password" name="password" <?= $editing ? '' : 'required' ?>>
+                  <input type="password" name="password" autocomplete="new-password" <?= $editing ? '' : 'required' ?>>
                 </label>
 
                 <label class="portal-check">

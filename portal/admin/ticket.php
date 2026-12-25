@@ -25,8 +25,7 @@ $ticket = portal_fetch_one(
 );
 
 if ($ticket === null || !portal_ticket_can_access($user, $ticket)) {
-    http_response_code(404);
-    exit('Chamado não encontrado.');
+    portal_abort_page(404, 'Chamado não encontrado.');
 }
 
 $assignees = portal_fetch_all(
@@ -586,7 +585,7 @@ portal_render_start('Chamado ' . $ticket['public_id'], [
                 </div>
 
                 <div class="p-composer-body">
-                  <textarea name="message" rows="5" placeholder="Escreva a resposta que será enviada ao cliente…"></textarea>
+                  <textarea name="message" rows="5" placeholder="Escreva a resposta que será enviada ao cliente…" aria-label="Resposta pública ao chamado"></textarea>
                   <div class="p-composer-toolbar">
                     <select data-canned aria-label="Resposta rápida">
                       <option value="">Resposta rápida…</option>
@@ -763,7 +762,7 @@ portal_render_start('Chamado ' . $ticket['public_id'], [
                     <form class="portal-chat-composer" data-chat-form data-api-url="../chat-api.php">
                       <?= portal_csrf_input() ?>
                       <input type="hidden" name="thread_id" value="<?= portal_e((string) $chatThread['id']) ?>">
-                      <textarea name="message" rows="2" placeholder="Responda diretamente ao cliente…"></textarea>
+                      <textarea name="message" rows="2" placeholder="Responda diretamente ao cliente…" aria-label="Mensagem do chat do chamado"></textarea>
                       <div class="p-composer-toolbar">
                         <label>
                           <span>Anexar</span>

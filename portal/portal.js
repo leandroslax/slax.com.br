@@ -293,10 +293,16 @@
   const modals = document.querySelectorAll("[data-chat-modal]");
   if (!modals.length) return;
 
+  const modalOpeners = new WeakMap();
   function setModalState(modal, open) {
+    if (open) modalOpeners.set(modal, document.activeElement);
     modal.classList.toggle("is-open", open);
     modal.setAttribute("aria-hidden", open ? "false" : "true");
     document.body.classList.toggle("portal-modal-open", open);
+    if (!open) {
+      modalOpeners.get(modal)?.focus({preventScroll:true});
+      modalOpeners.delete(modal);
+    }
   }
 
   document.querySelectorAll("[data-chat-modal-open]").forEach((button) => {
@@ -306,10 +312,7 @@
       const modal = document.getElementById(modalId);
       if (!modal) return;
       setModalState(modal, true);
-      const textarea = modal.querySelector('textarea[name="message"]');
-      if (textarea) {
-        window.setTimeout(() => textarea.focus(), 120);
-      }
+      modal.querySelector('button[data-chat-modal-close]')?.focus();
     });
   });
 
@@ -322,6 +325,20 @@
   });
 
   document.addEventListener("keydown", (event) => {
+    if (event.key === "Tab") {
+      const modal = [...modals].find((node) => node.classList.contains("is-open"));
+      if (modal) {
+        const controls = [...modal.querySelectorAll('button,input,textarea,select,a[href],[tabindex="0"]')]
+          .filter((node) => !node.disabled && node.getClientRects().length);
+        const first = controls[0], last = controls[controls.length - 1];
+        if (first && (!modal.contains(document.activeElement) ||
+            (event.shiftKey ? document.activeElement === first : document.activeElement === last))) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+        }
+      }
+      return;
+    }
     if (event.key !== "Escape") return;
     modals.forEach((modal) => {
       if (modal.classList.contains("is-open")) {

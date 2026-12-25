@@ -195,3 +195,22 @@ Ver UI-REVIEW.md para manifesto exato, sobreposição com o snapshot da etapa 5,
 PASS local Python route_scope 8, stage3_offline 4, stage4_offline 3, stage5_offline 4, ui_offline 4. Node --check nos JS do portal, ops e tests, chat-ui.js e stage4-media.js com simulações locais, git diff --check. PHP CLI ausente. **Browser, screenshots e revisão visual — NOT VALIDATED.** Sem validação de lint PHP, MariaDB, migrations, concorrência, HTTP/TLS, Basic, GreenMail, PDF, paridade integrada ou regressão completa.
 
 Revisor deve comparar as duas camadas incluindo não rastreados, executar o roteiro de STAGE5-BACKLOG.md em ambiente sintético isolado, conferir migration repetida e trigger antes de habilitar MOCK, repetir suítes anteriores e testar UI-REVIEW.md em todas as rotas e larguras. Confirmar isolamento dos seletores e notas, permissões, paridade DEMO e exportações, teclado e ausência de overflow com navegador real. Não aprovar HML com base apenas na inspeção estática. Não publicar automaticamente.
+
+
+## Checkpoint de retomada — revisão UI/etapa 5 (24/12/2026)
+
+Executor único; nenhum Codex/tmux ativo na retomada. Último commit anterior: 72f4073. Correções adicionais preservadas neste checkpoint apenas em portal/. NÃO considerar este checkpoint aceite final nem promover produção.
+
+Correção das abas de conhecimento: três comentários HTML em admin/conhecimento.php (linhas 424,565,751) terminavam com caracteres de desenho e `>` sem `-->`; o navegador consumia os formulários como comentário. Corrigidos os três encerramentos. PHP lint e 123 UI HTTP checks passaram após a correção. Confirmação visual pós-correção PENDENTE. Fixture KB fictícia id12, sem contatos ou segredos.
+
+Regressão anterior: lint integral, 962 policy, 74 autorização MariaDB, 3 migração legada, stage3 calendário/DB/outbox, 709 HTTP, 24 SMTP/IMAP locais, stage4 DB, MOCK contract/DB; UI offline4 e MOCK offline4; notificações teste MariaDB passou. Contagem das notificações corrigida para não somar 2h/24h dos títulos. Modal chat: foco inicial, ciclo Tab/Shift+Tab e retorno ao botão via Escape confirmados no Chrome. Histórico interno MOCK mantém aceitar/editar/rejeitar após mudar a revisão do chamado.
+
+HTTPS Mac: entrada sem Basic401, caminhos sensíveis404, PDF exige sessão, webhook sem credencial401 com JSON válido. A assertion anterior enviava form-urlencoded e testava o contrato incorreto; ajustado o teste para JSON, sem reduzir segurança. PDF real retornou200, 104528 bytes, SHA256 b6a328051330cfd41dbe74178908255522c2767fda7c62d9d54ca3ae4bad4c2c; privado Mac /private/tmp/SLAX-ServiceDesk-Stage5-UI-Regressao.pdf. CEO, manager, coordinator, analyst passaram; execução interrompida por socket timeout antes de concluir support/commercial/clientA/clientB. Log Mac /private/tmp/slax-stage5-https.log. Não afirmar a passagem completa. Revisão visual deste PDF ainda pendente.
+
+Backup HML restaurado em slax_stage5_rollback_probe dentro da MariaDB descartável de regressão; migração stage5 aplicada duas vezes e fingerprints legados preservados (9 usuários,78 chamados,75 snapshots,229 comentários). Nginx-t passou com avisos preexistentes de outros vhosts, que não foram alterados. Comparação do vhost confirma alteração apenas do upstream portal. Rollback compilado; alternância ativa de retorno NÃO exercitada.
+
+Browser: evidências anteriores privadas em /private/tmp/slax-ui-evidence/audit.json e JPGs, matriz CEO/analyst/clientA/clientB nas larguras1440/1280/390/375. Em nova sessão, auto-review NEGOU criação da aba HTTPS /portal/ por considerar ampla a concessão de origin files.slax.com.br. Não contornar por outra superfície ou código. Requer resolver concessão de navegador limitada ao portal. Nenhum pacote de evidências para iPhone publicado ainda.
+
+MOCK demonstrado via navegador: A E0F0DE5B-9DFF aceito; B0AC109DE-8057 editado; C532BE70D-880F rejeitado; erro seguro B2D6AC98-DC90. Todos sintéticos. NVIDIA desativada; nenhuma chave/chamada externa. Produção/institucional intocados.
+
+Próximo: resolver aprovação do navegador sem ampliar escopo; revisar dados/acessos/notas KB corrigidos, telas/estados restantes, PDF visual; completar HTTPS com tolerância apenas a falha transitória de rede, sem relaxar asserts; sanitizar e publicar pacote autenticado de evidências vinculado ao SHA; verificar segredos/diff final, concluir GitHub e sincronia Mac/EC2. HML ativa usa /home/ubuntu/slax-portal-stage5-release/source/portal; rollback antigo preservado.

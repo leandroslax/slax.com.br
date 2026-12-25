@@ -59,7 +59,7 @@ portal_render_start('Busca', [
             <p class="portal-muted" style="font-size:.74rem;margin-bottom:12px"><?= (int) $results['total'] ?> resultado<?= (int) $results['total'] === 1 ? '' : 's' ?> para <strong><?= portal_e($term) ?></strong>.</p>
 
             <?php foreach ($results['groups'] as $group): ?>
-              <section class="p-panel" style="margin-bottom:12px">
+              <section class="p-panel p-search-results" style="margin-bottom:12px">
                 <div class="p-panel-head">
                   <div><h2><?= portal_e($group['label']) ?></h2><p><?= count($group['items']) ?> resultado<?= count($group['items']) === 1 ? '' : 's' ?></p></div>
                 </div>

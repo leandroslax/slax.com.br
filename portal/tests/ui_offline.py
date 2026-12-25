@@ -59,7 +59,7 @@ class PortalUI(unittest.TestCase):
         self.assertNotIn("Use os códigos", view)
         self.assertIn("if (!$screen): ?><br>", view)
         self.assertEqual(view.count('class="p-report-scroll"'), view.count('<table><thead>'))
-        self.assertEqual(view.count("<details>"), view.count("</details>"))
+        self.assertEqual(len(re.findall(r"<details(?:\s[^>]*)?>", view)), view.count("</details>"))
         for route in ("admin/index.php","dashboard.php"):
             page = read(route)
             self.assertLess(page.index("<h1>"), page.index("report_view("))

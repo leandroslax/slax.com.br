@@ -52,7 +52,12 @@ function classification_action(PDO $db,array $user,array $ticket,array $post): v
 function classification_panel(PDO $db,array $user,array $ticket): void
 {
     if (!classification_allowed($user,$ticket)) return;
-    try { $job=classification_lookup($db,$ticket); }
+    try {
+        $job=classification_lookup($db,$ticket);
+        $reviews=portal_fetch_all($db,'SELECT state,reviewed_at,new_category,new_priority
+            FROM classification_mock WHERE ticket_id=? AND tenant=? AND reviewed_at IS NOT NULL
+            ORDER BY id DESC LIMIT 5',[$ticket['id'],$ticket['user_id']]);
+    }
     catch (Throwable) { echo '<p role="alert">Classificação MOCK indisponível.</p>'; return; }
     $state=$job['state']??null;
     $canTransfer=$user['role']==='ceo';
@@ -91,6 +96,19 @@ function classification_panel(PDO $db,array $user,array $ticket): void
         <?php elseif ($state==='rejected'): ?><p role="status">Sugestão MOCK rejeitada.</p>
         <?php else: ?><p role="status">Análise MOCK pendente. Atualize a página para consultar o resultado.</p><?php endif ?>
       </form>
+      <?php if ($reviews): ?>
+        <details class="p-triage-history">
+          <summary>Revisões anteriores (<?= count($reviews) ?>)</summary>
+          <ul>
+          <?php foreach ($reviews as $review): ?>
+            <li><?= portal_e(['accepted'=>'Sugestão aceita','edited'=>'Sugestão editada','rejected'=>'Sugestão rejeitada'][$review['state']] ?? 'Revisão registrada') ?>
+              · <?= portal_e(portal_format_datetime($review['reviewed_at'])) ?>
+              · <?= portal_e(portal_categories()[$review['new_category']] ?? 'Categoria indisponível') ?>
+              · <?= portal_e(portal_priorities()[$review['new_priority']] ?? 'Prioridade indisponível') ?></li>
+          <?php endforeach ?>
+          </ul>
+        </details>
+      <?php endif ?>
     </section>
     <?php
 }

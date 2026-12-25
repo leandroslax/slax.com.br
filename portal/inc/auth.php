@@ -173,6 +173,14 @@ function portal_global_ticket_role(array $user): bool
 function portal_authorize(bool $allowed): void
 {
     if (!$allowed) {
+        $screen = basename((string) ($_SERVER['SCRIPT_NAME'] ?? ''));
+        if (function_exists('portal_abort_page') && in_array($screen, [
+            'index.php','dashboard.php','tickets.php','new-ticket.php','ticket.php',
+            'chat.php','agenda.php','clients.php','projects.php','project.php',
+            'slas.php','reports.php','meu-relatorio.php','time-report.php','conhecimento.php','search.php',
+        ], true)) {
+            portal_abort_page(403, 'Acesso negado. Sua conta não tem permissão para esta página.');
+        }
         http_response_code(403);
         exit('Acesso negado.');
     }

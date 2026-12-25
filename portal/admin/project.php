@@ -23,8 +23,7 @@ $findProject = static function (string $projectCode): ?array {
 $project = $code !== '' ? $findProject($code) : null;
 
 if ($project === null) {
-    http_response_code(404);
-    exit('Projeto não encontrado.');
+    portal_abort_page(404, 'Projeto não encontrado.');
 }
 
 $frameworkLabels = portal_project_frameworks();

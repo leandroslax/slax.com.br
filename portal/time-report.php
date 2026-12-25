@@ -87,8 +87,8 @@ portal_render_start('Relatório de horas', [
               <p style="color:var(--text-soft)">Nenhum chamado encontrado na sua conta.</p>
             <?php else: ?>
 
-            <div class="portal-table-wrap">
-              <table class="portal-table">
+            <div class="portal-table-wrap" tabindex="0" role="region" aria-label="Tabela de horas com rolagem horizontal">
+              <table class="portal-table p-hours-table">
                 <thead>
                   <tr>
                     <th>Chamado</th>

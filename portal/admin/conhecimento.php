@@ -421,7 +421,7 @@ portal_render_start('Gestão do Conhecimento', [
   <?php endforeach; ?>
 </nav>
 
-<!-- ─────────────────── TAB: DADOS CADASTRAIS ───────────────────────────────>
+<!-- ─────────────────── TAB: DADOS CADASTRAIS ─────────────────────────────── -->
 <?php if ($activeTab === 'dados'): ?>
 <div class="portal-two-column">
   <section class="portal-section-card">
@@ -562,7 +562,7 @@ portal_render_start('Gestão do Conhecimento', [
 </div>
 <?php endif; ?>
 
-<!-- ─────────────────── TAB: ACESSOS & CREDENCIAIS ──────────────────────────>
+<!-- ─────────────────── TAB: ACESSOS & CREDENCIAIS ────────────────────────── -->
 <?php if ($activeTab === 'acessos'): ?>
 
 <?php if (!$encryptionOk): ?>
@@ -748,7 +748,7 @@ portal_render_start('Gestão do Conhecimento', [
 </div>
 <?php endif; ?>
 
-<!-- ─────────────────── TAB: NOTAS OPERACIONAIS ──────────────────────────────>
+<!-- ─────────────────── TAB: NOTAS OPERACIONAIS ────────────────────────────── -->
 <?php if ($activeTab === 'notas'): ?>
 <div class="portal-two-column">
   <section class="portal-section-card">
